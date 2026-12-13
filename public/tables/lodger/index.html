@@ -1,0 +1,2176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="pillowfort:mobile-ready">
+  <title>Lodger Pinball</title>
+  <script src="https://www.gstatic.com/pillowfort/storage/v1.js" crossorigin="anonymous"></script><script type="importmap">
+  {
+    "imports": {
+      "three": "../../vendor/three/build/three.module.js",
+      "three/addons/": "../../vendor/three/addons/",
+      "@dimforge/rapier3d-compat": "../../vendor/rapier/rapier.mjs"
+    }
+  }
+  </script>
+
+  <style>
+    @font-face {
+      font-family: 'Spectral';
+      src: url('assets/fonts/Spectral-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'SpaceMono';
+      src: url('assets/fonts/SpaceMono-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'SpaceMono';
+      src: url('assets/fonts/SpaceMono-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #0a1116;
+      color: #f4ece0;
+      font-family: 'SpaceMono', monospace;
+    }
+
+    #game-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      outline: none;
+    }
+
+    /* Full-viewport HUD container — warm Pacific Northwest timber & brass styling */
+    #hud-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 12px 16px;
+      z-index: 10;
+    }
+
+    .hud-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .hud-panel {
+      background: linear-gradient(180deg, rgba(22, 18, 15, 0.88), rgba(14, 12, 11, 0.92));
+      border: 1px solid rgba(196, 152, 86, 0.45);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 232, 196, 0.08);
+      border-radius: 6px;
+      padding: 7px 13px;
+      min-width: 148px;
+    }
+
+    .hud-label {
+      font-size: 10px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #c2b098;
+      opacity: 0.88;
+    }
+
+    .hud-score {
+      font-size: clamp(20px, 2.6vw, 28px);
+      font-weight: 700;
+      color: #f6d48b;
+      text-shadow: 0 1px 8px rgba(214, 150, 56, 0.35);
+      line-height: 1.1;
+      letter-spacing: 0.04em;
+    }
+
+    .hud-sub {
+      font-size: 11px;
+      color: #9ec4b8;
+      margin-top: 2px;
+    }
+
+    /* Center DMD + MYSTERY Letter Progress Column */
+    .dmd-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      flex: 0 1 460px;
+      min-width: 220px;
+      max-width: 470px;
+    }
+
+    .dmd-housing {
+      position: relative;
+      width: 100%;
+      background: #120e0b;
+      border: 2px solid #7d5932;
+      border-radius: 6px;
+      padding: 6px 14px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.55), inset 0 0 14px rgba(0, 0, 0, 0.85);
+      text-align: center;
+      overflow: hidden;
+    }
+
+    .dmd-housing::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.24) 0px,
+        rgba(0, 0, 0, 0.24) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+    }
+
+    #tv-static-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.12s ease;
+      z-index: 1;
+    }
+
+    #tv-static-canvas.active {
+      opacity: 0.38;
+    }
+
+    .dmd-content {
+      position: relative;
+      z-index: 2;
+    }
+
+    .dmd-title {
+      font-family: 'SpaceMono', monospace;
+      font-size: clamp(12px, 1.6vw, 15px);
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #f7b863;
+      text-shadow: 0 0 6px rgba(235, 148, 52, 0.45);
+      text-transform: uppercase;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .dmd-subtitle {
+      font-size: 10.5px;
+      letter-spacing: 0.05em;
+      color: #dfd0b8;
+      margin-top: 2px;
+      min-height: 14px;
+    }
+
+    .dmd-housing.mode-lodge {
+      border-color: #a8283c;
+      box-shadow: 0 4px 20px rgba(145, 22, 42, 0.45), inset 0 0 14px rgba(70, 8, 18, 0.8);
+    }
+    .dmd-housing.mode-lodge .dmd-title { color: #ff7b8e; }
+
+    .dmd-housing.mode-owl {
+      border-color: #8c72b8;
+      box-shadow: 0 4px 20px rgba(105, 80, 155, 0.4), inset 0 0 14px rgba(36, 22, 62, 0.8);
+    }
+    .dmd-housing.mode-owl .dmd-title { color: #dcc8f8; }
+
+    .dmd-housing.mode-mirror {
+      border-color: #5eaed6;
+      box-shadow: 0 4px 20px rgba(72, 160, 215, 0.45), inset 0 0 14px rgba(16, 44, 68, 0.82);
+    }
+    .dmd-housing.mode-mirror .dmd-title { color: #a8e4ff; }
+
+    .dmd-housing.mode-pearl {
+      border-color: #c280ff;
+      box-shadow: 0 4px 24px rgba(176, 98, 255, 0.6), inset 0 0 16px rgba(58, 18, 102, 0.85);
+    }
+    .dmd-housing.mode-pearl .dmd-title { color: #ffe799; }
+
+    .dmd-housing.mode-tv { border-color: #7ea8b4; }
+    .dmd-housing.mode-tv .dmd-title { color: #f2f8fa; }
+
+    /* M-Y-S-T-E-R-Y Clues Progress Strip */
+    .mystery-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(16, 14, 18, 0.86);
+      border: 1px solid rgba(168, 134, 96, 0.42);
+      border-radius: 5px;
+      padding: 3px 8px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    }
+
+    .mystery-bar.portal-open {
+      border-color: #6ce0ff;
+      background: rgba(14, 34, 48, 0.92);
+      box-shadow: 0 0 14px rgba(96, 210, 255, 0.45);
+    }
+
+    .mystery-letter {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 3px;
+      color: #6b645c;
+      background: rgba(34, 30, 28, 0.85);
+      border: 1px solid rgba(120, 106, 92, 0.35);
+      transition: all 0.2s ease;
+    }
+
+    .mystery-letter.lit {
+      color: #fff6d6;
+      background: linear-gradient(180deg, #b87e2e, #7a4b14);
+      border-color: #ffd982;
+      box-shadow: 0 0 8px rgba(242, 182, 74, 0.65);
+    }
+
+    .mystery-bar.portal-open .mystery-letter.lit {
+      background: linear-gradient(180deg, #2e98c4, #175c82);
+      border-color: #9ceeff;
+      box-shadow: 0 0 10px rgba(112, 224, 255, 0.8);
+    }
+
+    .mystery-status {
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+      color: #c2b4a0;
+      margin-left: 5px;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .mystery-bar.portal-open .mystery-status {
+      color: #9beeff;
+      font-weight: 700;
+    }
+
+    .jackpot-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      background: rgba(20, 15, 12, 0.90);
+      border: 1px solid rgba(218, 168, 86, 0.52);
+      border-radius: 5px;
+      padding: 3px 10px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+      max-width: 100%;
+    }
+
+    .jackpot-bar.lit {
+      border-color: #ffd76a;
+      background: linear-gradient(180deg, rgba(66, 36, 12, 0.96), rgba(34, 18, 8, 0.96));
+      box-shadow: 0 0 16px rgba(255, 206, 86, 0.58);
+      animation: jackpotPulse 1.05s ease-in-out infinite alternate;
+    }
+
+    .jackpot-bar.lit-lavender {
+      border-color: #d8a6ff;
+      background: linear-gradient(180deg, rgba(56, 24, 88, 0.96), rgba(28, 12, 48, 0.96));
+      box-shadow: 0 0 16px rgba(210, 140, 255, 0.62);
+      animation: jackpotPulse 0.95s ease-in-out infinite alternate;
+    }
+
+    @keyframes jackpotPulse {
+      from { transform: scale(1); filter: brightness(1); }
+      to { transform: scale(1.018); filter: brightness(1.16); }
+    }
+
+    .jackpot-badge {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      padding: 1px 6px;
+      border-radius: 3px;
+      background: rgba(186, 126, 42, 0.28);
+      border: 1px solid rgba(242, 194, 102, 0.55);
+      color: #ffd982;
+      white-space: nowrap;
+      text-transform: uppercase;
+    }
+
+    .jackpot-bar.lit .jackpot-badge {
+      background: #f5b83c;
+      border-color: #fff2c2;
+      color: #1b1005;
+    }
+
+    .jackpot-bar.lit-lavender .jackpot-badge {
+      background: #c986ff;
+      border-color: #f4e2ff;
+      color: #1b0a2a;
+    }
+
+    .jackpot-text {
+      font-size: 9.5px;
+      letter-spacing: 0.05em;
+      color: #e8dcc8;
+      text-transform: uppercase;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .jackpot-bar.lit .jackpot-text,
+    .jackpot-bar.lit-lavender .jackpot-text {
+      color: #fff8e4;
+      font-weight: 700;
+    }
+
+    /* Dramatic Center Screen Callout Banner (Combos, Coffee Skill Shot, Modes) */
+    #callout-banner {
+      position: absolute;
+      top: 150px;
+      left: 50%;
+      transform: translateX(-50%) scale(0.92);
+      z-index: 15;
+      pointer-events: none;
+      text-align: center;
+      padding: 10px 26px;
+      border-radius: 8px;
+      background: linear-gradient(180deg, rgba(18, 12, 22, 0.92), rgba(10, 8, 14, 0.94));
+      border: 2px solid #f0b858;
+      box-shadow: 0 6px 28px rgba(0, 0, 0, 0.65), 0 0 24px rgba(240, 184, 88, 0.42);
+      opacity: 0;
+      transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+      max-width: min(92vw, 560px);
+    }
+
+    #callout-banner.visible {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+    }
+
+    #callout-banner.accent-gold { border-color: #f6c462; box-shadow: 0 6px 28px rgba(0,0,0,0.65), 0 0 26px rgba(246,196,98,0.48); }
+    #callout-banner.accent-cyan { border-color: #6cd6ff; box-shadow: 0 6px 28px rgba(0,0,0,0.65), 0 0 26px rgba(108,214,255,0.48); }
+    #callout-banner.accent-crimson { border-color: #ff4d6d; box-shadow: 0 6px 28px rgba(0,0,0,0.65), 0 0 26px rgba(255,77,109,0.52); }
+    #callout-banner.accent-lavender { border-color: #c88cff; box-shadow: 0 6px 32px rgba(0,0,0,0.7), 0 0 32px rgba(200,140,255,0.62); }
+    #callout-banner.accent-emerald { border-color: #5ee69c; box-shadow: 0 6px 28px rgba(0,0,0,0.65), 0 0 26px rgba(94,230,156,0.48); }
+
+    .callout-title {
+      font-family: 'Spectral', Georgia, serif;
+      font-size: clamp(20px, 3vw, 30px);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #fff6e0;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+      line-height: 1.1;
+    }
+
+    .callout-sub {
+      font-size: 11.5px;
+      letter-spacing: 0.1em;
+      color: #e4d4be;
+      margin-top: 3px;
+      text-transform: uppercase;
+    }
+
+    /* Unmistakable Scene & Ball Frozen Countdown Banner */
+    #freeze-banner {
+      position: absolute;
+      top: 116px;
+      left: 50%;
+      transform: translateX(-50%) scale(0.95);
+      z-index: 16;
+      pointer-events: none;
+      text-align: center;
+      padding: 10px 24px 11px;
+      border-radius: 9px;
+      background: linear-gradient(180deg, rgba(10, 20, 30, 0.94), rgba(6, 11, 18, 0.96));
+      border: 2px solid #78e4ff;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.78), 0 0 28px rgba(108, 224, 255, 0.48);
+      opacity: 0;
+      transition: opacity 0.16s ease, transform 0.18s ease;
+      min-width: min(88vw, 340px);
+      max-width: min(92vw, 480px);
+    }
+
+    #freeze-banner.visible {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+    }
+
+    #freeze-banner.pie-freeze {
+      background: linear-gradient(180deg, rgba(28, 16, 10, 0.94), rgba(14, 9, 6, 0.96));
+      border-color: #f6c462;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.78), 0 0 28px rgba(246, 196, 98, 0.48);
+    }
+
+    .freeze-header {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .freeze-badge {
+      font-family: 'SpaceMono', monospace;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #a6f2ff;
+    }
+
+    #freeze-banner.pie-freeze .freeze-badge {
+      color: #ffe299;
+    }
+
+    .freeze-timer {
+      font-family: 'SpaceMono', monospace;
+      font-size: clamp(22px, 3vw, 30px);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+      text-shadow: 0 0 12px rgba(120, 228, 255, 0.75);
+      line-height: 1.05;
+      margin: 2px 0 4px;
+    }
+
+    #freeze-banner.pie-freeze .freeze-timer {
+      color: #fff4d2;
+      text-shadow: 0 0 12px rgba(246, 196, 98, 0.75);
+    }
+
+    .freeze-sub {
+      font-size: 10.5px;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: #d6ecf5;
+      margin-bottom: 6px;
+    }
+
+    #freeze-banner.pie-freeze .freeze-sub {
+      color: #eedbb8;
+    }
+
+    .freeze-bar-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+
+    .freeze-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #56d6ff, #c2f6ff);
+      border-radius: 3px;
+    }
+
+    #freeze-banner.pie-freeze .freeze-bar-fill {
+      background: linear-gradient(90deg, #e89b32, #ffe394);
+    }
+
+    /* Floating Projected Score Popups */
+    #score-popups {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+      z-index: 12;
+    }
+
+    .score-popup {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      font-family: 'SpaceMono', monospace;
+      font-weight: 700;
+      font-size: 13px;
+      color: #ffe394;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 10px rgba(240, 172, 62, 0.55);
+      white-space: nowrap;
+      animation: popupFloat 1.15s ease-out forwards;
+    }
+
+    .score-popup.cyan { color: #9ceeff; text-shadow: 0 2px 6px rgba(0,0,0,0.95), 0 0 10px rgba(96,216,255,0.65); }
+    .score-popup.lavender { color: #e2b8ff; text-shadow: 0 2px 6px rgba(0,0,0,0.95), 0 0 12px rgba(196,120,255,0.75); }
+    .score-popup.emerald { color: #9effc2; text-shadow: 0 2px 6px rgba(0,0,0,0.95), 0 0 10px rgba(82,230,140,0.6); }
+    .score-popup.crimson { color: #ff94a8; text-shadow: 0 2px 6px rgba(0,0,0,0.95), 0 0 10px rgba(255,68,96,0.65); }
+
+    @keyframes popupFloat {
+      0% { opacity: 0; transform: translate(-50%, -30%) scale(0.85); }
+      15% { opacity: 1; transform: translate(-50%, -55%) scale(1.06); }
+      100% { opacity: 0; transform: translate(-50%, -135%) scale(0.96); }
+    }
+
+    /* Pocket Voice Recorder Observation Strip */
+    .hud-left-col {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      max-width: 255px;
+    }
+
+    .recorder-bar {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 3px;
+      width: 100%;
+      background: rgba(16, 15, 14, 0.88);
+      border: 1px solid rgba(176, 144, 102, 0.42);
+      border-left: 3px solid #c94646;
+      border-radius: 5px;
+      padding: 6px 10px;
+      font-size: 10.5px;
+      color: #e6dac8;
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    .recorder-bar.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .recorder-tape {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: #e05252;
+      white-space: nowrap;
+    }
+
+    .recorder-text {
+      font-style: italic;
+      color: #ded2be;
+      line-height: 1.32;
+    }
+
+    /* Top Right Status + Controls */
+    .hud-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+    }
+
+    .hud-stats-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .stat-badge {
+      background: rgba(20, 18, 15, 0.88);
+      border: 1px solid rgba(146, 182, 166, 0.42);
+      border-radius: 5px;
+      padding: 5px 9px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #cce3d8;
+      white-space: nowrap;
+    }
+
+    .stat-badge.lit {
+      border-color: #d99b4a;
+      color: #ffe3a8;
+      background: rgba(68, 38, 16, 0.88);
+    }
+
+    .stat-badge.danger {
+      border-color: #7ea89e;
+      color: #d4f2e8;
+      background: rgba(24, 42, 40, 0.92);
+    }
+
+    .icon-btn {
+      pointer-events: auto;
+      background: rgba(24, 20, 17, 0.9);
+      border: 1px solid rgba(196, 164, 118, 0.48);
+      color: #f0e4d2;
+      border-radius: 5px;
+      padding: 5px 9px;
+      font-family: 'SpaceMono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+
+    .icon-btn:hover {
+      background: rgba(58, 42, 28, 0.95);
+      border-color: #e6b872;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
+    }
+
+    /* Bottom Status Strip + Plunger Meter */
+    .hud-bottom {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .zone-pills {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow: hidden;
+      gap: 4px;
+      max-width: 82%;
+      white-space: nowrap;
+    }
+
+    .zone-pill {
+      background: rgba(18, 16, 14, 0.86);
+      border: 1px solid rgba(154, 140, 118, 0.34);
+      border-radius: 4px;
+      padding: 3px 6px;
+      font-size: 9px;
+      letter-spacing: 0.03em;
+      color: #c2b6a4;
+      text-transform: uppercase;
+      white-space: nowrap;
+      flex-shrink: 1;
+    }
+
+    .zone-pill.active {
+      border-color: #c94658;
+      color: #fff0dc;
+      background: rgba(88, 22, 32, 0.88);
+    }
+
+    .zone-pill.amber {
+      border-color: #cfa054;
+      color: #fce7bc;
+      background: rgba(62, 44, 20, 0.86);
+    }
+
+    .zone-pill.lavender {
+      border-color: #c284ff;
+      color: #f4e2ff;
+      background: rgba(66, 26, 108, 0.9);
+    }
+
+    .plunger-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .plunger-hint {
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      color: #e6c284;
+      text-transform: uppercase;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+    }
+
+    .plunger-meter {
+      position: relative;
+      width: 132px;
+      height: 12px;
+      background: rgba(16, 13, 11, 0.92);
+      border: 1px solid rgba(208, 164, 96, 0.65);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .plunger-meter::after {
+      content: '';
+      position: absolute;
+      left: 28%;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: rgba(120, 255, 190, 0.85);
+      pointer-events: none;
+    }
+
+    .plunger-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #4b8f74, #e6b24c, #d9384a);
+      transition: width 0.03s linear;
+    }
+
+    .launch-btn {
+      pointer-events: auto;
+      touch-action: manipulation;
+      padding: 6px 14px;
+      font-family: 'SpaceMono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #fff6e6;
+      background: linear-gradient(180deg, #9e2a38, #6b1824);
+      border: 1px solid #d9828c;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+
+    .launch-btn:active {
+      transform: scale(0.96);
+    }
+
+    /* Fullscreen Overlays */
+    .overlay-screen {
+      position: absolute;
+      inset: 0;
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 20px;
+      overflow-y: auto;
+      background: radial-gradient(circle at 50% 42%, rgba(28, 10, 22, 0.55), rgba(8, 10, 16, 0.86));
+      pointer-events: auto;
+      transition: opacity 0.25s ease;
+    }
+
+    /* Live 3D Table Tour Opening Screen (unobstructed center view!) */
+    #title-overlay {
+      background: radial-gradient(circle at 50% 48%, rgba(8, 12, 18, 0.04) 28%, rgba(6, 9, 15, 0.64) 100%);
+      justify-content: space-between;
+      padding: 16px 20px 18px;
+      overflow: hidden;
+    }
+
+    .title-top-bar {
+      width: 100%;
+      max-width: 1120px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: linear-gradient(180deg, rgba(16, 12, 16, 0.86), rgba(10, 10, 14, 0.78));
+      border: 1px solid rgba(224, 174, 98, 0.52);
+      border-radius: 8px;
+      padding: 10px 18px;
+      box-shadow: 0 6px 26px rgba(0, 0, 0, 0.58);
+    }
+
+    .title-brand {
+      text-align: left;
+    }
+
+    .title-kicker {
+      font-size: 10px;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: #7ee8df;
+      margin-bottom: 2px;
+    }
+
+    .title-main {
+      font-family: 'Spectral', Georgia, serif;
+      font-size: clamp(24px, 3.4vw, 36px);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #fff2f5;
+      text-shadow: 0 0 14px rgba(255, 44, 86, 0.72), 0 0 28px rgba(170, 92, 245, 0.4);
+      line-height: 1.02;
+    }
+
+    .title-top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: nowrap;
+      justify-content: flex-end;
+    }
+
+    .secondary-btn {
+      pointer-events: auto;
+      touch-action: manipulation;
+      padding: 8px 12px;
+      font-family: 'SpaceMono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      color: #f6e6c8;
+      background: rgba(24, 20, 18, 0.92);
+      border: 1px solid rgba(224, 178, 104, 0.65);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+
+    .secondary-btn:hover {
+      background: rgba(56, 40, 26, 0.95);
+      border-color: #ffd98a;
+    }
+
+    .secondary-btn.active,
+    .icon-btn.active {
+      border-color: #5ee69c;
+      color: #c8ffe0;
+      background: rgba(18, 62, 42, 0.92);
+    }
+
+    /* First-run Photosensitivity Notice on Title Screen */
+    #photo-notice {
+      width: 100%;
+      max-width: 680px;
+      margin: auto 0;
+      padding: 13px 18px;
+      background: linear-gradient(180deg, rgba(20, 15, 22, 0.95), rgba(11, 10, 16, 0.96));
+      border: 1.5px solid rgba(246, 196, 98, 0.78);
+      border-left: 4px solid #f6c462;
+      border-radius: 8px;
+      box-shadow: 0 10px 34px rgba(0, 0, 0, 0.72);
+      text-align: left;
+      pointer-events: auto;
+    }
+
+    #photo-notice.hidden {
+      display: none !important;
+    }
+
+    .photo-notice-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #ffd982;
+      margin-bottom: 5px;
+    }
+
+    .photo-notice-text {
+      font-size: 11.5px;
+      color: #e6dac8;
+      line-height: 1.45;
+      margin-bottom: 10px;
+    }
+
+    .photo-notice-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tour-bottom-dock {
+      width: 100%;
+      max-width: 1120px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .tour-card {
+      flex: 1 1 460px;
+      max-width: 650px;
+      text-align: left;
+      padding: 14px 18px 13px;
+      background: linear-gradient(180deg, rgba(18, 13, 16, 0.90), rgba(10, 11, 16, 0.93));
+      border: 1.5px solid rgba(235, 178, 92, 0.72);
+      border-left: 4px solid #e6425e;
+      border-radius: 8px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.68);
+    }
+
+    .tour-kicker {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #7ee8df;
+      margin-bottom: 3px;
+    }
+
+    .tour-title {
+      font-family: 'Spectral', Georgia, serif;
+      font-size: clamp(19px, 2.6vw, 25px);
+      font-weight: 700;
+      color: #ffe8b8;
+      line-height: 1.1;
+      margin-bottom: 5px;
+    }
+
+    .tour-desc {
+      font-size: 11.5px;
+      color: #e4d8c8;
+      line-height: 1.42;
+      margin-bottom: 7px;
+    }
+
+    .tour-hint {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #ffd278;
+      text-transform: uppercase;
+      margin-bottom: 9px;
+    }
+
+    .tour-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .tour-dots {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tour-dot {
+      pointer-events: auto;
+      width: 22px;
+      height: 7px;
+      border-radius: 4px;
+      border: 1px solid rgba(224, 184, 118, 0.45);
+      background: rgba(42, 34, 30, 0.85);
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .tour-dot.active {
+      width: 34px;
+      background: linear-gradient(90deg, #e6425e, #f2be62);
+      border-color: #ffe8b0;
+    }
+
+    .tour-step-btns {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tour-mini-btn {
+      pointer-events: auto;
+      background: rgba(28, 22, 20, 0.9);
+      border: 1px solid rgba(208, 168, 108, 0.45);
+      color: #f4e6d2;
+      border-radius: 4px;
+      padding: 4px 10px;
+      font-family: 'SpaceMono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .tour-mini-btn:hover {
+      background: rgba(64, 46, 30, 0.95);
+      border-color: #ffd98a;
+    }
+
+    .tour-controls-chip {
+      flex: 0 1 320px;
+      padding: 11px 14px;
+      background: rgba(14, 12, 16, 0.88);
+      border: 1px solid rgba(186, 152, 108, 0.42);
+      border-radius: 8px;
+      text-align: left;
+      font-size: 10.5px;
+      color: #d8ccbe;
+      line-height: 1.65;
+    }
+
+    /* Camera Zoom & Table Inspection Bar (gameplay) */
+    #camera-bar {
+      position: absolute;
+      right: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 11;
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+      padding: 6px;
+      background: rgba(16, 14, 13, 0.86);
+      border: 1px solid rgba(196, 156, 94, 0.44);
+      border-radius: 7px;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+    }
+
+    #camera-bar.hidden {
+      display: none !important;
+    }
+
+    .cam-label {
+      font-size: 9px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #c2b098;
+      text-align: center;
+      margin-bottom: 1px;
+    }
+
+    .cam-zoom-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 3px;
+    }
+
+    .cam-btn {
+      pointer-events: auto;
+      touch-action: manipulation;
+      background: rgba(28, 23, 20, 0.92);
+      border: 1px solid rgba(186, 152, 104, 0.4);
+      color: #e8dcc8;
+      border-radius: 4px;
+      padding: 4px 7px;
+      font-family: 'SpaceMono', monospace;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background 0.14s, border-color 0.14s, color 0.14s;
+    }
+
+    .cam-btn:hover {
+      background: rgba(58, 44, 28, 0.96);
+      border-color: #f0c474;
+    }
+
+    .cam-btn.active {
+      background: linear-gradient(180deg, #9c2a3a, #6b1824);
+      border-color: #ff9eb0;
+      color: #fff6e8;
+    }
+
+    .cam-zoom-val {
+      font-size: 9.5px;
+      font-weight: 700;
+      color: #f6d48b;
+      min-width: 30px;
+      text-align: center;
+    }
+
+    .overlay-screen.hidden {
+      opacity: 0;
+      pointer-events: none;
+      display: none !important;
+    }
+
+    .title-frame {
+      position: relative;
+      z-index: 2;
+      margin: auto;
+      max-width: 580px;
+      width: 100%;
+      text-align: center;
+      padding: 24px 28px 22px;
+      background: linear-gradient(180deg, rgba(18, 10, 20, 0.88), rgba(10, 12, 18, 0.94));
+      border: 2px solid rgba(235, 52, 86, 0.82);
+      border-radius: 10px;
+      box-shadow: 0 0 42px rgba(220, 32, 72, 0.42), 0 0 76px rgba(120, 72, 196, 0.25);
+    }
+
+    .ctrl-key {
+      color: #ffdf8e;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 223, 142, 0.35);
+      border-radius: 4px;
+      padding: 1px 5px;
+      white-space: nowrap;
+    }
+
+    /* Table Modes & Activation Guide Overlay */
+    #howto-overlay {
+      z-index: 30;
+      background: rgba(6, 9, 14, 0.78);
+    }
+
+    .howto-frame {
+      margin: auto;
+      max-width: 760px;
+      width: 100%;
+      padding: 20px 24px 18px;
+      background: linear-gradient(180deg, rgba(22, 16, 14, 0.97), rgba(12, 11, 14, 0.98));
+      border: 2px solid rgba(218, 166, 92, 0.78);
+      border-radius: 10px;
+      box-shadow: 0 12px 42px rgba(0, 0, 0, 0.78);
+      text-align: left;
+    }
+
+    .howto-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+      border-bottom: 1px solid rgba(208, 164, 96, 0.3);
+      padding-bottom: 8px;
+    }
+
+    .howto-title {
+      font-family: 'Spectral', Georgia, serif;
+      font-size: 23px;
+      color: #ffe3a8;
+      letter-spacing: 0.04em;
+    }
+
+    .howto-sub {
+      font-size: 10.5px;
+      letter-spacing: 0.14em;
+      color: #9ec4b8;
+      text-transform: uppercase;
+    }
+
+    .howto-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 12px;
+      margin-bottom: 14px;
+    }
+
+    .howto-card {
+      background: rgba(14, 12, 12, 0.78);
+      border: 1px solid rgba(186, 152, 108, 0.30);
+      border-left: 3px solid #d99b4a;
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+
+    .howto-card.crimson { border-left-color: #e6425e; }
+    .howto-card.cyan { border-left-color: #6cd6ff; }
+    .howto-card.emerald { border-left-color: #5ee69c; }
+    .howto-card.lavender { border-left-color: #c88cff; }
+
+    .howto-card-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: #f6c462;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 3px;
+    }
+
+    .howto-card-desc {
+      font-size: 10.5px;
+      color: #dbd0c0;
+      line-height: 1.36;
+    }
+
+    .howto-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .howto-controls-mini {
+      font-size: 10.5px;
+      color: #c2b6a4;
+      line-height: 1.5;
+    }
+
+    .cta-btn {
+      pointer-events: auto;
+      display: inline-block;
+      padding: 12px 32px;
+      font-family: 'Spectral', Georgia, serif;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #fff8f0;
+      background: linear-gradient(180deg, #d91e48, #8c1030);
+      border: 2px solid #ff7c98;
+      border-radius: 6px;
+      box-shadow: 0 0 24px rgba(255, 45, 90, 0.55);
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease;
+    }
+
+    .cta-btn:hover {
+      background: linear-gradient(180deg, #f22b58, #a6143a);
+      box-shadow: 0 0 32px rgba(255, 75, 115, 0.78);
+      transform: translateY(-1px);
+    }
+
+    .cta-btn:active {
+      transform: translateY(1px) scale(0.98);
+    }
+
+    .start-key-hint {
+      margin-top: 12px;
+      font-size: 12px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #e9d7f5;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+    }
+
+    .final-score-box {
+      margin: 16px 0 20px;
+      padding: 14px;
+      background: rgba(12, 10, 16, 0.72);
+      border: 1px solid rgba(208, 164, 110, 0.38);
+      border-radius: 6px;
+    }
+
+    .final-score-val {
+      font-size: 36px;
+      font-weight: 700;
+      color: #f6d48b;
+    }
+
+    .final-best {
+      font-size: 12px;
+      color: #9ec4b8;
+      margin-top: 4px;
+    }
+
+    #fx-flash {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 8;
+      opacity: 0;
+      transition: opacity 0.1s linear;
+    }
+
+    /* Animated Red Velvet Curtains drawing across the screen at Game Over */
+    #gameover-overlay {
+      overflow: hidden;
+      background: radial-gradient(ellipse at 50% 35%, rgba(28, 3, 9, 0.72), rgba(5, 1, 3, 0.92));
+    }
+
+    .gameover-curtain {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 52.5%;
+      z-index: 1;
+      pointer-events: none;
+      background-color: #36030d;
+      background-image:
+        /* Overhead theatrical spotlight soft sheen across velvet pile */
+        radial-gradient(ellipse 90% 55% at 50% 18%, rgba(255, 130, 155, 0.22) 0%, rgba(160, 14, 42, 0.08) 46%, rgba(12, 1, 4, 0.56) 100%),
+        /* Primary deep heavy velvet pleats with specular ridge highlights */
+        repeating-linear-gradient(
+          90deg,
+          rgba(16, 1, 5, 0.92) 0px,
+          rgba(62, 5, 17, 0.78) 12px,
+          rgba(138, 12, 36, 0.88) 28px,
+          rgba(186, 28, 56, 0.92) 38px,
+          rgba(232, 92, 118, 0.34) 44px,
+          rgba(148, 15, 40, 0.88) 52px,
+          rgba(78, 7, 21, 0.84) 68px,
+          rgba(22, 2, 7, 0.94) 84px
+        ),
+        /* Secondary asymmetric drape fold depth for organic cloth variation */
+        repeating-linear-gradient(
+          90deg,
+          rgba(10, 0, 3, 0.45) 0px,
+          rgba(122, 10, 32, 0.24) 36px,
+          rgba(210, 48, 78, 0.16) 64px,
+          rgba(42, 3, 12, 0.38) 98px,
+          rgba(10, 0, 3, 0.48) 132px
+        ),
+        /* Subtle vertical velvet nap micro-texture */
+        repeating-linear-gradient(
+          90deg,
+          rgba(255, 190, 200, 0.03) 0px,
+          rgba(0, 0, 0, 0.05) 2px,
+          rgba(255, 190, 200, 0.02) 4px
+        );
+      box-shadow:
+        inset 0 28px 65px rgba(0, 0, 0, 0.86),
+        inset 0 -36px 70px rgba(0, 0, 0, 0.82),
+        0 0 54px rgba(0, 0, 0, 0.92);
+      border-bottom: 8px solid #b8872e;
+      will-change: transform;
+    }
+
+    .gameover-curtain::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      /* Deep top valance shadow + vertical fold soft specular luster */
+      background:
+        linear-gradient(180deg, rgba(14, 1, 5, 0.88) 0%, rgba(40, 3, 12, 0.35) 11%, rgba(255, 140, 165, 0.05) 34%, rgba(12, 1, 4, 0.22) 72%, rgba(8, 0, 3, 0.78) 100%),
+        repeating-linear-gradient(
+          180deg,
+          rgba(255, 220, 225, 0.018) 0px,
+          rgba(0, 0, 0, 0.025) 3px,
+          transparent 6px
+        );
+    }
+
+    .gameover-curtain::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      /* Soft velvet plush highlight & edge shadow where drapes meet */
+      background: linear-gradient(
+        90deg,
+        rgba(0, 0, 0, 0.48) 0%,
+        rgba(255, 150, 175, 0.07) 26%,
+        rgba(0, 0, 0, 0.14) 55%,
+        rgba(255, 165, 185, 0.08) 82%,
+        rgba(0, 0, 0, 0.62) 100%
+      );
+    }
+
+    .gameover-curtain-left {
+      left: 0;
+      border-right: 4px solid #d29d3f;
+      box-shadow:
+        inset 0 28px 65px rgba(0, 0, 0, 0.86),
+        inset 0 -36px 70px rgba(0, 0, 0, 0.82),
+        inset -14px 0 26px rgba(0, 0, 0, 0.7),
+        10px 0 36px rgba(0, 0, 0, 0.85);
+      transform: translateX(-104%);
+    }
+
+    .gameover-curtain-right {
+      right: 0;
+      border-left: 4px solid #d29d3f;
+      box-shadow:
+        inset 0 28px 65px rgba(0, 0, 0, 0.86),
+        inset 0 -36px 70px rgba(0, 0, 0, 0.82),
+        inset 14px 0 26px rgba(0, 0, 0, 0.7),
+        -10px 0 36px rgba(0, 0, 0, 0.85);
+      transform: translateX(104%);
+    }
+
+    #gameover-overlay.curtains-closed .gameover-curtain-left {
+      animation: drawCurtainLeft 1.15s cubic-bezier(0.2, 0.86, 0.32, 1) forwards;
+    }
+
+    #gameover-overlay.curtains-closed .gameover-curtain-right {
+      animation: drawCurtainRight 1.15s cubic-bezier(0.2, 0.86, 0.32, 1) forwards;
+    }
+
+    @keyframes drawCurtainLeft {
+      0% { transform: translateX(-104%) skewX(-1.2deg); }
+      82% { transform: translateX(0.6%) skewX(0.4deg); }
+      100% { transform: translateX(0%) skewX(0deg); }
+    }
+
+    @keyframes drawCurtainRight {
+      0% { transform: translateX(104%) skewX(1.2deg); }
+      82% { transform: translateX(-0.6%) skewX(-0.4deg); }
+      100% { transform: translateX(0%) skewX(0deg); }
+    }
+
+    #gameover-overlay .title-frame {
+      z-index: 2;
+      animation: fadeInFrame 0.65s ease 0.35s both;
+    }
+
+    #btn-restart {
+      text-transform: none;
+      letter-spacing: 0.08em;
+    }
+
+    @keyframes fadeInFrame {
+      0% { opacity: 0; transform: scale(0.95); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    @media (max-width: 760px) {
+      #hud-layer { padding: 8px 10px; }
+      .hud-panel { padding: 6px 9px; min-width: 112px; }
+      .dmd-col { min-width: 160px; }
+      .dmd-housing { padding: 5px 8px; }
+      .mystery-letter { width: 17px; height: 17px; font-size: 10px; }
+      .recorder-bar { max-width: 94vw; font-size: 10px; }
+      .howto-list { grid-template-columns: 1fr; gap: 6px; }
+      .zone-pills { max-width: 64%; }
+      #camera-bar { right: 8px; padding: 4px; }
+      .cam-btn { padding: 3px 5px; font-size: 8.5px; }
+      .tour-controls-chip { display: none; }
+    }
+
+    @media (max-height: 540px) {
+      .overlay-screen { justify-content: flex-start; padding: 10px 14px; }
+      .title-frame, .howto-frame { padding: 14px 18px; }
+      .cta-btn { padding: 10px 24px; font-size: 16px; }
+      .start-key-hint { margin-top: 8px; font-size: 11px; }
+      .tour-card { padding: 10px 14px; }
+      .tour-desc { font-size: 10.5px; margin-bottom: 4px; }
+    }
+
+    .cta-btn, .icon-btn {
+      touch-action: manipulation;
+    }
+
+    /* Info / Table & Narrative Guide Modal */
+    .info-modal-frame {
+      margin: auto;
+      max-width: 760px;
+      width: 100%;
+      max-height: 90dvh;
+      display: flex;
+      flex-direction: column;
+      padding: 18px 22px 16px;
+      background: linear-gradient(180deg, rgba(22, 16, 14, 0.97), rgba(12, 11, 14, 0.98));
+      border: 2px solid rgba(218, 166, 92, 0.78);
+      border-radius: 10px;
+      box-shadow: 0 12px 42px rgba(0, 0, 0, 0.78);
+      text-align: left;
+    }
+
+    .info-credits-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+      background: linear-gradient(90deg, rgba(84, 18, 30, 0.55), rgba(24, 18, 22, 0.85));
+      border: 1px solid rgba(230, 66, 94, 0.55);
+      border-radius: 6px;
+      font-size: 11px;
+      color: #f6e8d4;
+    }
+
+    .info-credits-bar strong {
+      color: #ffdf8e;
+    }
+
+    .info-special-thanks {
+      flex: 1 0 100%;
+      font-size: 10.5px;
+      line-height: 1.4;
+      color: #e6d6c3;
+      border-top: 1px solid rgba(230, 66, 94, 0.28);
+      padding-top: 6px;
+      margin-top: 2px;
+    }
+
+    .info-tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .info-tab-btn {
+      pointer-events: auto;
+      flex: 1 1 130px;
+      background: rgba(24, 20, 18, 0.9);
+      border: 1px solid rgba(196, 156, 98, 0.42);
+      color: #d8c8b2;
+      border-radius: 5px;
+      padding: 7px 10px;
+      font-family: 'SpaceMono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background 0.14s, border-color 0.14s, color 0.14s;
+    }
+
+    .info-tab-btn:hover {
+      background: rgba(56, 40, 26, 0.95);
+      border-color: #f0c474;
+      color: #fff6e6;
+    }
+
+    .info-tab-btn.active {
+      background: linear-gradient(180deg, #9e2a3a, #6b1824);
+      border-color: #ff9eb0;
+      color: #fff8ec;
+      box-shadow: 0 0 12px rgba(230, 66, 94, 0.35);
+    }
+
+    .info-tab-body {
+      overflow-y: auto;
+      padding-right: 4px;
+      margin-bottom: 12px;
+      flex: 1 1 auto;
+    }
+
+    .info-tab-panel {
+      display: none;
+    }
+
+    .info-tab-panel.active {
+      display: block;
+    }
+
+    .info-section-title {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #7ee8df;
+      margin: 8px 0 6px;
+    }
+
+    .info-section-title:first-child {
+      margin-top: 0;
+    }
+
+    /* Game Over Leaderboard & Arcade Initials Entry */
+    #gameover-overlay {
+      overflow-y: auto;
+    }
+
+    #gameover-overlay .title-frame {
+      max-width: 540px;
+      padding: 20px 24px 18px;
+    }
+
+    #gameover-overlay .final-score-box {
+      margin: 10px 0 12px;
+      padding: 10px 14px;
+    }
+
+    .leaderboard-entry-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+      padding: 9px 12px;
+      background: rgba(24, 14, 22, 0.86);
+      border: 1px solid rgba(235, 178, 92, 0.52);
+      border-radius: 6px;
+    }
+
+    .leaderboard-entry-label {
+      width: 100%;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #ffd98a;
+      margin-bottom: 2px;
+    }
+
+    .leaderboard-input {
+      pointer-events: auto;
+      user-select: text;
+      -webkit-user-select: text;
+      width: 150px;
+      padding: 7px 10px;
+      font-family: 'SpaceMono', monospace;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      text-align: center;
+      color: #fff6e0;
+      background: rgba(10, 9, 14, 0.95);
+      border: 1.5px solid #f0b858;
+      border-radius: 5px;
+      outline: none;
+    }
+
+    .leaderboard-input:focus {
+      border-color: #7ee8df;
+      box-shadow: 0 0 12px rgba(126, 232, 223, 0.45);
+    }
+
+    .leaderboard-save-btn {
+      pointer-events: auto;
+      padding: 8px 16px;
+      font-family: 'SpaceMono', monospace;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #1c1208;
+      background: linear-gradient(180deg, #ffd978, #d99b38);
+      border: 1px solid #fff0be;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: transform 0.1s ease, filter 0.14s ease;
+    }
+
+    .leaderboard-save-btn:hover {
+      filter: brightness(1.1);
+    }
+
+    .leaderboard-save-btn:active {
+      transform: scale(0.96);
+    }
+
+    .leaderboard-saved-msg {
+      display: none;
+      margin-bottom: 10px;
+      padding: 6px 10px;
+      border-radius: 5px;
+      background: rgba(24, 62, 46, 0.85);
+      border: 1px solid #5ee69c;
+      color: #c8ffe0;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .leaderboard-saved-msg.visible {
+      display: block;
+    }
+
+    .leaderboard-panel {
+      margin-bottom: 14px;
+      padding: 9px 12px;
+      background: rgba(10, 9, 15, 0.86);
+      border: 1px solid rgba(196, 152, 96, 0.42);
+      border-radius: 6px;
+      text-align: left;
+    }
+
+    .leaderboard-header {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: #7ee8df;
+      margin-bottom: 6px;
+      text-align: center;
+    }
+
+    .leaderboard-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      max-height: 154px;
+      overflow-y: auto;
+    }
+
+    .leaderboard-row {
+      display: grid;
+      grid-template-columns: 36px 1fr auto;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 11.5px;
+      background: rgba(255, 255, 255, 0.03);
+      color: #e6dac8;
+    }
+
+    .leaderboard-row.rank-1 { color: #ffe38a; background: rgba(214, 150, 56, 0.14); }
+    .leaderboard-row.rank-2 { color: #e6edf2; }
+    .leaderboard-row.rank-3 { color: #eab586; }
+    .leaderboard-row.highlight {
+      border: 1px solid #7ee8df;
+      background: rgba(54, 148, 154, 0.24);
+      font-weight: 700;
+    }
+
+    .leaderboard-rank { font-weight: 700; opacity: 0.9; }
+    .leaderboard-name { font-weight: 700; letter-spacing: 0.1em; }
+    .leaderboard-pts { font-weight: 700; font-variant-numeric: tabular-nums; color: #f6d48b; }
+
+    .leaderboard-empty {
+      text-align: center;
+      font-size: 11px;
+      color: #b4a694;
+      padding: 8px 4px;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas" tabindex="0"></canvas>
+    <div id="fx-flash"></div>
+    <div id="score-popups"></div>
+
+    <!-- Prominent On-Screen Callout Banner (Combos, Skill Shots, Modes) -->
+    <div id="callout-banner" class="accent-gold">
+      <div id="callout-title" class="callout-title"></div>
+      <div id="callout-sub" class="callout-sub"></div>
+    </div>
+
+    <!-- Unmistakable Scene & Ball Frozen Countdown Banner -->
+    <div id="freeze-banner" aria-live="polite">
+      <div class="freeze-header">
+        <span id="freeze-badge" class="freeze-badge">SCENE &amp; BALL FROZEN</span>
+      </div>
+      <div id="freeze-timer" class="freeze-timer">3.0s</div>
+      <div id="freeze-sub" class="freeze-sub">FLIPPERS ACTIVE • RESUMING SHORTLY</div>
+      <div class="freeze-bar-track">
+        <div id="freeze-bar-fill" class="freeze-bar-fill"></div>
+      </div>
+    </div>
+
+    <!-- In-Game Camera Zoom & Section Inspection Bar -->
+    <div id="camera-bar" class="hidden" aria-label="Camera Zoom and Table Presets">
+      <div class="cam-label">VIEW</div>
+      <div class="cam-zoom-row">
+        <button id="btn-zoom-out" class="cam-btn" type="button" title="Zoom Out (-)">−</button>
+        <span id="cam-zoom-val" class="cam-zoom-val">1.0×</span>
+        <button id="btn-zoom-in" class="cam-btn" type="button" title="Zoom In (+)">+</button>
+      </div>
+      <button class="cam-btn active" data-cam-preset="full" type="button" title="Full Table View (0)">FULL</button>
+      <button class="cam-btn" data-cam-preset="full_tilted" type="button" title="Full Tilted Table View">FULL TILTED</button>
+      <button class="cam-btn" data-cam-preset="ramps" type="button" title="Inspect Ramps">RAMPS</button>
+      <button class="cam-btn" data-cam-preset="stoplight" type="button" title="Close-up on Hanging Stoplight">STOPLIGHT</button>
+      <button class="cam-btn" data-cam-preset="diner" type="button" title="Inspect Diner Rooms">DINER</button>
+      <button class="cam-btn" data-cam-preset="study" type="button" title="Inspect Timber Study Cabin">STUDY</button>
+      <button class="cam-btn" data-cam-preset="lodge" type="button" title="Inspect Velvet Lodge">LODGE</button>
+      <button class="cam-btn" data-cam-preset="slot" type="button" title="Inspect 777 Slot Alcove">777</button>
+    </div>
+
+    <div id="hud-layer">
+      <div class="hud-top">
+        <div class="hud-left-col">
+          <div class="hud-panel">
+            <div class="hud-label">Score</div>
+            <div id="hud-score" class="hud-score">000,000</div>
+            <div id="hud-best" class="hud-sub">BEST 000,000</div>
+          </div>
+
+          <div id="recorder-bar" class="recorder-bar">
+            <span id="recorder-tape" class="recorder-tape">REC ● LOG 01</span>
+            <span id="recorder-text" class="recorder-text"></span>
+          </div>
+        </div>
+
+        <div class="dmd-col">
+          <div id="dmd-housing" class="dmd-housing">
+            <canvas id="tv-static-canvas" width="240" height="52"></canvas>
+            <div class="dmd-content">
+              <div id="dmd-title" class="dmd-title">LODGER PINBALL</div>
+              <div id="dmd-subtitle" class="dmd-subtitle">PULL PLUNGER</div>
+            </div>
+          </div>
+
+          <div id="mystery-bar" class="mystery-bar" aria-label="MYSTERY Portal Progress">
+            <span class="mystery-letter" data-idx="0">M</span>
+            <span class="mystery-letter" data-idx="1">Y</span>
+            <span class="mystery-letter" data-idx="2">S</span>
+            <span class="mystery-letter" data-idx="3">T</span>
+            <span class="mystery-letter" data-idx="4">E</span>
+            <span class="mystery-letter" data-idx="5">R</span>
+            <span class="mystery-letter" data-idx="6">Y</span>
+            <span id="mystery-status" class="mystery-status">CLUES 0/7</span>
+          </div>
+
+          <div id="jackpot-bar" class="jackpot-bar" aria-label="Jackpot Progression">
+            <span id="jackpot-badge" class="jackpot-badge">JACKPOT</span>
+            <span id="jackpot-text" class="jackpot-text">LOCK 3 OWLS OR HIT 777 SLOT 5X FOR MULTIBALL JACKPOT</span>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <div class="hud-stats-row">
+            <div id="hud-clock" class="stat-badge lit" title="Mystery Clock: 2:37 &amp; 3:17 open portals!">2:25</div>
+            <div id="hud-ball" class="stat-badge">BALL 1/3</div>
+            <div id="hud-mult" class="stat-badge">1X</div>
+            <button id="btn-difficulty" class="icon-btn" type="button" title="Difficulty: Casual / Standard / Tournament">STD</button>
+            <button id="btn-reduce-flash" class="icon-btn" type="button" title="Toggle Reduce Flashing (slow fades only, no strobes)">REDUCE FLASH: OFF</button>
+            <button id="btn-help" class="icon-btn" type="button" title="Modes &amp; Rules (M)">MODES</button>
+            <button id="btn-credits" class="icon-btn" type="button" title="Info &amp; Credits">INFO</button>
+            <button id="btn-mute" class="icon-btn" type="button" title="Toggle Audio">SFX ON</button>
+          </div>
+          <div id="hud-ballsave-badge" class="stat-badge lit" style="display:none;border-color:#5ee69c;color:#c8ffe0;background:rgba(16,64,40,0.92);">BALL SAVE 00s</div>
+          <div id="hud-mode-timer" class="stat-badge lit" style="display:none;">MODE 00s</div>
+          <div id="hud-it-badge" class="stat-badge danger" style="display:none;">DARK MIST</div>
+        </div>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="zone-pills">
+          <div id="pill-coffee" class="zone-pill">COFFEE 1X</div>
+          <div id="pill-combo" class="zone-pill">COMBO 1X</div>
+          <div id="pill-diner" class="zone-pill">DINER 0/3</div>
+          <div id="pill-loop" class="zone-pill">RAMPS 0</div>
+          <div id="pill-slot" class="zone-pill amber">SLOT 0/5</div>
+          <div id="pill-clues" class="zone-pill">CLUES 0/3</div>
+          <div id="pill-owl" class="zone-pill amber">OWL LOCK 0/3</div>
+          <div id="pill-extraball" class="zone-pill amber">EB 0/8 • CLK 0/2</div>
+          <div id="pill-meals" class="zone-pill">MEALS EDGE</div>
+          <div id="pill-lodge" class="zone-pill">LODGE 0/4</div>
+        </div>
+
+        <div class="plunger-box">
+          <button id="btn-launch" class="launch-btn" type="button" style="display:none;">HOLD TO LAUNCH</button>
+          <div id="plunger-hint" class="plunger-hint">HOLD SPACE</div>
+          <div class="plunger-meter">
+            <div id="plunger-fill" class="plunger-fill"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live 3D Table Tour Opening Screen -->
+    <div id="title-overlay" class="overlay-screen">
+      <div class="title-top-bar">
+        <div class="title-brand">
+          <h1 class="title-main">LODGER PINBALL</h1>
+        </div>
+        <div class="title-top-actions">
+          <button id="btn-title-reduce-flash" class="secondary-btn" type="button" title="Toggle Reduce Flashing (no strobes, slow fades only)">REDUCE FLASHING: OFF</button>
+          <button id="btn-title-credits" class="secondary-btn" type="button">INFO / CREDITS</button>
+          <button id="btn-title-modes" class="secondary-btn" type="button">MODES GUIDE</button>
+          <button id="btn-start" class="cta-btn" type="button">PLAY TABLE</button>
+        </div>
+      </div>
+
+      <div id="photo-notice" class="hidden" role="alertdialog" aria-label="Photosensitivity Notice">
+        <div class="photo-notice-title">PHOTOSENSITIVITY NOTICE</div>
+        <div class="photo-notice-text">
+          Lodger Pinball features dramatic lighting effects and brief flashes (all capped at 3 Hz or slower). If you are sensitive to flashing lights, you can enable <strong>Reduce Flashing</strong> for gentle slow fades only.
+        </div>
+        <div class="photo-notice-actions">
+          <button id="btn-photo-reduce" class="secondary-btn" type="button">ENABLE REDUCE FLASHING</button>
+          <button id="btn-photo-dismiss" class="tour-mini-btn" type="button">OK, GOT IT</button>
+        </div>
+      </div>
+
+      <div class="tour-bottom-dock">
+        <div id="tour-card" class="tour-card">
+          <div id="tour-kicker" class="tour-kicker">TABLE OVERVIEW</div>
+          <div id="tour-title" class="tour-title">LODGER PINBALL</div>
+          <div id="tour-desc" class="tour-desc">
+            4 flippers, elevated ramps, side rooms, and Owl Cave bonus shots.
+          </div>
+          <div id="tour-hint" class="tour-hint">PLUNGE FOR COFFEE OR P-I-E SKILL SHOT</div>
+          <div class="tour-nav">
+            <div id="tour-dots" class="tour-dots">
+              <button class="tour-dot active" data-tour-idx="0" type="button" aria-label="Overview"></button>
+              <button class="tour-dot" data-tour-idx="1" type="button" aria-label="Ramps"></button>
+              <button class="tour-dot" data-tour-idx="2" type="button" aria-label="Diner"></button>
+              <button class="tour-dot" data-tour-idx="3" type="button" aria-label="Timber Study"></button>
+              <button class="tour-dot" data-tour-idx="4" type="button" aria-label="The Lodge"></button>
+              <button class="tour-dot" data-tour-idx="5" type="button" aria-label="777 Slot"></button>
+            </div>
+            <div class="tour-step-btns">
+              <button id="btn-tour-prev" class="tour-mini-btn" type="button">◀ PREV</button>
+              <button id="btn-tour-next" class="tour-mini-btn" type="button">NEXT ▶</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="tour-controls-chip">
+          <div><span class="ctrl-key">Z</span> / <span class="ctrl-key">L-SHIFT</span> Left &nbsp;•&nbsp; <span class="ctrl-key">/</span> / <span class="ctrl-key">R-SHIFT</span> Right</div>
+          <div><span class="ctrl-key">SPACE</span> Plunger &nbsp;•&nbsp; <span class="ctrl-key">W/Q/E</span> Nudge &nbsp;•&nbsp; <span class="ctrl-key">WHEEL</span> Zoom</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modes & Activation Rules Guide Overlay -->
+    <div id="howto-overlay" class="overlay-screen hidden">
+      <div class="howto-frame">
+        <div class="howto-header">
+          <h2 class="howto-title">TABLE MODES</h2>
+          <span class="howto-sub">Bonus Rules</span>
+        </div>
+
+        <div class="howto-list">
+          <div class="howto-card lavender">
+            <div class="howto-card-title">★ How to Win Jackpots</div>
+            <div class="howto-card-desc"><strong>1) Golden Pearl (+250K):</strong> Start any Multiball (lock 3 Owls or spell MYSTERY), then shoot the glowing Pearl in the Center Lodge. <strong>2) 777 Slot Jackpot:</strong> Hit the left 777 Slot 5×. <strong>3) Finale Super Jackpots (+120K+):</strong> Collect 21 Sapphire Rose clues, shoot the Center Portal, then hit lit Fire Ramps &amp; Portal!</div>
+          </div>
+          <div class="howto-card crimson">
+            <div class="howto-card-title">1. Lodge Escape (3× • 18s)</div>
+            <div class="howto-card-desc">Hit 4 Red Velvet Curtains fast — or hit the left <strong>Lucky 777</strong> 5× for Ball Save + Lodge Escape.</div>
+          </div>
+          <div class="howto-card cyan">
+            <div class="howto-card-title">2. Mystery Clock (2:37 &amp; 3:17) &amp; Noir Strobe</div>
+            <div class="howto-card-desc">Shots advance the town clock. <strong>2:37</strong> opens the Lodge Portal &amp; triggers <strong>B&amp;W Noir Strobe</strong> (floating frozen balls!). <strong>3:17</strong> opens Timber Study &amp; Owl Lock.</div>
+          </div>
+          <div class="howto-card emerald">
+            <div class="howto-card-title">3. Extra Ball (Hard Challenge)</div>
+            <div class="howto-card-desc">Open <strong>2+ Clock Portals</strong> (2:37 &amp; 3:17) AND hit the glowing upper-flank <strong>EXTRA BALL</strong> star targets <strong>8×</strong>!</div>
+          </div>
+          <div class="howto-card">
+            <div class="howto-card-title">4. Pinecrest Diner &amp; Jukebox</div>
+            <div class="howto-card-desc">Aim a clean cross-shot from the <strong>left flippers</strong> into the wide <strong>Diner Entrance</strong> to hit targets around the booth &amp; <strong>Jukebox</strong> (18s slow-mo jazz). Wide exits bounce back to center!</div>
+          </div>
+          <div class="howto-card emerald">
+            <div class="howto-card-title">5. Meals on Wheels (2× • 14s)</div>
+            <div class="howto-card-desc">Hit the right-edge <strong>Meals 2X</strong> target (1× per ball) for 2× + 3,000 bonus per hit.</div>
+          </div>
+          <div class="howto-card">
+            <div class="howto-card-title">6. Timber Study (+75K)</div>
+            <div class="howto-card-desc">Hit the <strong>Bookshelf</strong> or <strong>Alder Mill</strong> target (or reach 3:17) to rotate the back-left wall open.</div>
+          </div>
+          <div class="howto-card lavender">
+            <div class="howto-card-title">7. Fire Path Combos &amp; Sapphire Rose</div>
+            <div class="howto-card-desc">Follow the <strong>5s glowing Fire Path</strong> along lit ramps for escalating combos! Gather <strong>21 clues</strong> to master and light all 7 <strong>Sapphire Rose</strong> petals above the lower flippers, then shoot the Portal for <strong>Finale Jackpot Multiball</strong>!</div>
+          </div>
+        </div>
+
+        <div class="howto-actions">
+          <div class="howto-controls-mini">
+            Flippers: <span class="ctrl-key">Z</span> / <span class="ctrl-key">/</span> &nbsp;•&nbsp; Launch: <span class="ctrl-key">SPACE</span> &nbsp;•&nbsp; Modes: <span class="ctrl-key">M</span>
+          </div>
+          <button id="btn-howto-close" class="cta-btn" type="button">BACK TO TABLE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Info, Table Guide & Credits Overlay (Hidden until INFO is clicked) -->
+    <div id="credits-overlay" class="overlay-screen hidden" style="z-index:32;background:rgba(6,9,14,0.84);">
+      <div class="info-modal-frame">
+        <div class="howto-header" style="margin-bottom:8px;">
+          <h2 class="howto-title">INFO &amp; TABLE GUIDE</h2>
+          <span class="howto-sub">Lodger Pinball</span>
+        </div>
+
+        <div class="info-credits-bar">
+          <span>Created by <strong>Evo at Realitycraft</strong></span>
+          <span>YouTube: <strong>@EvoRealitycraft</strong></span>
+          <span class="info-special-thanks">Special thanks to the visionary surrealist storytellers, writers, artists, and crew whose Pacific Northwest mountain-town mystery worlds inspired this game.</span>
+        </div>
+
+        <div class="info-tabs" role="tablist" aria-label="Info and Table Guide Sections">
+          <button class="info-tab-btn active" type="button" role="tab" aria-selected="true" data-info-tab="playfield">Playfield &amp; Ramps</button>
+          <button class="info-tab-btn" type="button" role="tab" aria-selected="false" data-info-tab="modes">Modes &amp; Jackpots</button>
+          <button class="info-tab-btn" type="button" role="tab" aria-selected="false" data-info-tab="narrative">Narrative &amp; Clock</button>
+        </div>
+
+        <div class="info-tab-body">
+          <!-- TAB 1: PLAYFIELD, RAMPS & SIDE AREAS -->
+          <div class="info-tab-panel active" data-info-panel="playfield">
+            <div class="info-section-title">Elevated Ramps &amp; Fire Path Combos</div>
+            <div class="howto-list">
+              <div class="howto-card">
+                <div class="howto-card-title">Sheriff's Station Ramp (Left)</div>
+                <div class="howto-card-desc">Guarded by sparking electrical wires. Returns cleanly to the upper-right flipper and advances the Mystery Clock &amp; Fire Path combos.</div>
+              </div>
+              <div class="howto-card">
+                <div class="howto-card-title">Cedar Ridge Lodge Ramp (Right)</div>
+                <div class="howto-card-desc">Loops around the waterfall and lodge desk bell. Chain ramps within the <strong>5s Fire Path</strong> glow for escalating combo multipliers.</div>
+              </div>
+              <div class="howto-card crimson">
+                <div class="howto-card-title">Velvet Stage Ramp (Far-Left)</div>
+                <div class="howto-card-desc">Skill ramp up to the elevated <strong>Velvet Stage</strong>. Spotlights the stage performer and pairs with the Velvet Stage Booth for Sweeping bonuses.</div>
+              </div>
+              <div class="howto-card lavender">
+                <div class="howto-card-title">Escalating Ramp Milestones (5 • 7 • 13 Ramps)</div>
+                <div class="howto-card-desc">Every ramp hit across Sheriff's Station, Cedar Ridge, and Velvet Stage raises base ramp value by <strong>+4,000</strong>. Reach <strong>5 Ramps</strong> for <strong>5-Ramp Cascade</strong> (+50K, 20s +1× surge, 12s Ball Save &amp; +1 Coffee Mult), <strong>7 Ramps</strong> for <strong>7-Ramp Mystery Surge</strong> (+75K, Night Shift 2×, Pie 2× &amp; Sapphire Clue), and <strong>13 Ramps</strong> for <strong>Lodge Convergence</strong> (+150K, Multiball, Spectral Owl &amp; Golden Pearl lit!).</div>
+              </div>
+              <div class="howto-card emerald">
+                <div class="howto-card-title">Plunger Skill Shots &amp; P-I-E Lanes</div>
+                <div class="howto-card-desc">A <strong>soft plunge</strong> routes straight into <strong>Pinecrest Diner</strong>. A <strong>medium-to-full plunge</strong> arcs around the top for the <strong>Coffee Skill Shot</strong> (raises Coffee Multiplier up to 5×) or the top <strong>P-I-E</strong> lanes.</div>
+              </div>
+            </div>
+
+            <div class="info-section-title">Side Areas &amp; Secret Rooms</div>
+            <div class="howto-list">
+              <div class="howto-card">
+                <div class="howto-card-title">Pinecrest Diner, Wall Items &amp; Jukebox (Right)</div>
+                <div class="howto-card-desc">Soft-plunge or cross-shoot into <strong>Pinecrest Diner</strong> to hit booth clues, the <strong>Jukebox</strong> (18s slow-mo jazz), and 5 outer-wall diner targets (<strong>Pie Menu, Blue Plate, Stool, Pie &amp; Joe Sign, Chair</strong> — clear all 5 for +25K). Rolling to the bottom returns to the launcher with <strong>"Dinner To-Go!"</strong>.</div>
+              </div>
+              <div class="howto-card crimson">
+                <div class="howto-card-title">777 Casino Slot Machine (Left)</div>
+                <div class="howto-card-desc">Hit the left-side <strong>777 Slot</strong> 5× to line up triple sevens—awards the 777 Jackpot, Ball Save, and triggers Lodge Escape.</div>
+              </div>
+              <div class="howto-card cyan">
+                <div class="howto-card-title">Timber Study Cabin (Back-Left)</div>
+                <div class="howto-card-desc">Hit the <strong>Bookshelf Switch</strong> or <strong>Alder Sawmill</strong> target (or reach <strong>3:17</strong> on the clock) to rotate the wall open, hit the <strong>Study Telephone Bumper</strong>, and collect 3 secret clues (+75K).</div>
+              </div>
+              <div class="howto-card lavender">
+                <div class="howto-card-title">White House Lockers &amp; Ceiling Fan</div>
+                <div class="howto-card-desc">Hit the upper-left <strong>High School Lockers</strong> 3× to reveal the hidden White House trapdoor. The far-left <strong>Ceiling Fan</strong> activates to guard the left outlane.</div>
+              </div>
+            </div>
+
+            <div class="info-section-title">Key Playfield Targets</div>
+            <div class="howto-list">
+              <div class="howto-card">
+                <div class="howto-card-title">Clue Chain &amp; Town Landmarks</div>
+                <div class="howto-card-desc">Hit the <strong>Cedar Log</strong>, <strong>Leather Journal</strong>, and <strong>Glazed Donut</strong> to complete the 3-step Clue Chain. Also hit the <strong>White Horse</strong>, <strong>Alder Sawmill</strong>, <strong>North Siding Railcar</strong>, and <strong>Hideaway Cellar</strong> scoop.</div>
+              </div>
+              <div class="howto-card emerald">
+                <div class="howto-card-title">Meals on Wheels &amp; Owl Cave</div>
+                <div class="howto-card-desc">Hit the right-edge <strong>Meals 2X</strong> target (1× per ball) for 14s of 2× + 3,000 bonus per hit. Clear all 3 upper <strong>Forest Owl</strong> targets or shoot the <strong>Owl Cave</strong> scoop to light <strong>Owl Lock</strong>.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: MODES & JACKPOTS -->
+          <div class="info-tab-panel" data-info-panel="modes">
+            <div class="info-section-title">Core Modes &amp; Multiballs</div>
+            <div class="howto-list">
+              <div class="howto-card crimson">
+                <div class="howto-card-title">Lodge Escape (3× • 18s)</div>
+                <div class="howto-card-desc">Drop <strong>4 Red Velvet Curtain</strong> targets rapidly (or score <strong>777</strong> on the left Slot). The stage washes neon red with a vinyl crackle, and pop-up Lodge furniture (Chair, Lamp, Statue) rises for bonus points!</div>
+              </div>
+              <div class="howto-card lavender">
+                <div class="howto-card-title">Owl Swarm Multiball</div>
+                <div class="howto-card-desc">Clear all 3 upper <strong>Forest Owl</strong> targets (or shoot the <strong>Owl Cave</strong> scoop / reach <strong>3:17</strong>) to light <strong>Owl Lock</strong>, then hit any <strong>Forest Owl</strong> target to lock a ball (<strong>3 locks</strong> = Owl Swarm Multiball with strobe flashes &amp; Golden Pearl!).</div>
+              </div>
+              <div class="howto-card cyan">
+                <div class="howto-card-title">Mirror Twin &amp; Mirror Multiball</div>
+                <div class="howto-card-desc">Enter the lit <strong>Center Dimensional Portal</strong> to trigger <strong>Mirror Twin</strong> (a second ball materializes with a bolt of blue electricity) or spell <strong>M-Y-S-T-E-R-Y</strong> to unleash full Mirror Multiball.</div>
+              </div>
+              <div class="howto-card">
+                <div class="howto-card-title">PIE TIME &amp; Neon Pie 2×</div>
+                <div class="howto-card-desc">Light all 3 top <strong>P-I-E</strong> lanes to trigger the <strong>PIE TIME</strong> spotlight freeze, or complete all 3 <strong>Pinecrest Diner</strong> drop targets (Pie, Tart, Special) to light the giant neon pie slice for double scoring.</div>
+              </div>
+              <div class="howto-card emerald">
+                <div class="howto-card-title">Night Shift (2× Scoring)</div>
+                <div class="howto-card-desc">Chain fast shots and lit ramps across Alder County to ignite <strong>Night Shift</strong>, bathing the valley in twilight lamps and doubling all ramp and target points while active.</div>
+              </div>
+              <div class="howto-card lavender">
+                <div class="howto-card-title">Golden Pearl (+250K) &amp; Solve the Mystery</div>
+                <div class="howto-card-desc">During any Multiball, shoot the glowing <strong>Golden Pearl</strong> inside the Center Lodge for +250K &amp; the Lavender Sea wash. Collect <strong>21 Sapphire Rose clues</strong> (lighting all 7 petals above the flippers) and shoot the Portal for <strong>Finale Super Jackpot Multiball</strong>!</div>
+              </div>
+              <div class="howto-card emerald">
+                <div class="howto-card-title">Extra Ball (Master Challenge)</div>
+                <div class="howto-card-desc">Open <strong>2+ Mystery Clock Portals</strong> (2:37 &amp; 3:17) AND hit the glowing upper-flank <strong>EXTRA BALL</strong> star targets <strong>8×</strong> to earn an Extra Ball.</div>
+              </div>
+              <div class="howto-card crimson">
+                <div class="howto-card-title">Sheriff's Station Phone Clues &amp; Switchboard</div>
+                <div class="howto-card-desc">Hit the <strong>Pinecrest Diner Payphone</strong> (right outer wall) or <strong>Timber Study Telephone Bumper</strong> to answer the <strong>Sheriff's Station desk line</strong>—listen to the full two-woman clue call for ramp milestones, clock times, and Sapphire Rose secrets, or trigger <strong>All-Phones Ringing</strong> (+30K &amp; +1 Sapphire Rose clue!).</div>
+              </div>
+              <div class="howto-card">
+                <div class="howto-card-title">Dark Mist &amp; TV Static Secrets</div>
+                <div class="howto-card-desc">When <strong>Dark Mist</strong> rolls over the pass, hit lit targets/ramps to banish it. Watch the DMD for 5-second <strong>Retro TV Static</strong> bonus values—any hit during static claims the secret points!</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: NARRATIVE QUOTES & MYSTERY CLOCK -->
+          <div class="info-tab-panel" data-info-panel="narrative">
+            <div class="info-section-title">How the Mystery Clock Drives the Table</div>
+            <div class="howto-list">
+              <div class="howto-card cyan">
+                <div class="howto-card-title">2:37 — Lodge Portal &amp; Noir Strobe</div>
+                <div class="howto-card-desc">Every ramp, target, and orbit advances the analog town clock. Reaching <strong>2:37</strong> opens the <strong>Center Lodge Portal</strong>, counts toward Extra Ball, and triggers <strong>B&amp;W Noir Strobe</strong> with floating frozen balls.</div>
+              </div>
+              <div class="howto-card lavender">
+                <div class="howto-card-title">3:17 — Timber Study &amp; Owl Lock</div>
+                <div class="howto-card-desc">Reaching <strong>3:17</strong> automatically rotates open the back-left <strong>Timber Study</strong> bookshelf and lights the <strong>Owl Lock</strong> on the upper Forest Owl targets, accelerating both your clue count and Owl Swarm Multiball.</div>
+              </div>
+            </div>
+
+            <div class="info-section-title">How Field-Log Quotes Guide Your Investigation</div>
+            <div class="howto-list">
+              <div class="howto-card">
+                <div class="howto-card-title">Every Quote = A Real Playfield Clue</div>
+                <div class="howto-card-desc">Every voiceover from Agent Vance, Agent Reyes, Sheriff Callahan, Deputy Marlowe, Clara, and the Switchboard points directly to a real shot on the table—from the <strong>Cedar Log / Leather Journal / Donut</strong> Clue Chain to the <strong>777 Slot</strong>, <strong>Velvet Stage</strong>, <strong>White Horse</strong>, <strong>Switchboard Telephones</strong>, and <strong>Golden Pearl</strong>.</div>
+              </div>
+              <div class="howto-card crimson">
+                <div class="howto-card-title">Solving the Sapphire Rose Case</div>
+                <div class="howto-card-desc">Follow the quotes to uncover all <strong>21 clues</strong> across the Diner, Timber Study, Sawmill, Railcar, Lockers, and Ramps. Once all <strong>7 Sapphire Rose petals</strong> glow above your lower flippers, shoot the Center Portal to summon the Spectral Owl Finale!</div>
+              </div>
+            </div>
+
+            <div class="howto-card" style="margin-top:4px;">
+              <div class="howto-card-title">Controls Quick Reference</div>
+              <div class="howto-card-desc">
+                Left Flippers: <span class="ctrl-key">Z</span> / <span class="ctrl-key">L-SHIFT</span> / <span class="ctrl-key">A</span> / <span class="ctrl-key">←</span> &nbsp;•&nbsp;
+                Right Flippers: <span class="ctrl-key">/</span> / <span class="ctrl-key">R-SHIFT</span> / <span class="ctrl-key">D</span> / <span class="ctrl-key">→</span> &nbsp;•&nbsp;
+                Plunger: <span class="ctrl-key">SPACE</span> &nbsp;•&nbsp;
+                Nudge: <span class="ctrl-key">W</span>/<span class="ctrl-key">Q</span>/<span class="ctrl-key">E</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="howto-actions" style="justify-content:flex-end;">
+          <button id="btn-credits-close" class="cta-btn" type="button">CLOSE</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay with Animated Red Velvet Curtains & Arcade Leaderboard -->
+    <div id="gameover-overlay" class="overlay-screen hidden">
+      <div class="gameover-curtain gameover-curtain-left" aria-hidden="true"></div>
+      <div class="gameover-curtain gameover-curtain-right" aria-hidden="true"></div>
+      <div class="title-frame">
+        <h2 class="title-main">GAME OVER</h2>
+        <div class="final-score-box">
+          <div id="final-score" class="final-score-val">000,000</div>
+          <div id="final-best" class="final-best">HIGH SCORE: 000,000</div>
+        </div>
+
+        <div id="leaderboard-entry-row" class="leaderboard-entry-row">
+          <div class="leaderboard-entry-label">ENTER ARCADE INITIALS (3–8 CHARS)</div>
+          <input
+            id="leaderboard-initials"
+            class="leaderboard-input"
+            type="text"
+            maxlength="8"
+            autocomplete="off"
+            spellcheck="false"
+            value=""
+            placeholder="AAA"
+            aria-label="Arcade Initials"
+          />
+          <button id="btn-save-score" class="leaderboard-save-btn" type="button">SAVE SCORE</button>
+        </div>
+
+        <div id="leaderboard-saved-msg" class="leaderboard-saved-msg" aria-live="polite"></div>
+
+        <div class="leaderboard-panel">
+          <div class="leaderboard-header">★ TOP HIGH SCORES ★</div>
+          <ol id="leaderboard-list" class="leaderboard-list"></ol>
+        </div>
+
+        <button id="btn-restart" class="cta-btn" type="button">Play LODGER Again</button>
+      </div>
+    </div>
+  </div>
+
+  <script>window.PINBALL_XR={"title":"Lodger Pinball","scoreSelector":"#hud-score","ballSelector":"#hud-ball","keys":{"left":"ShiftLeft","right":"ShiftRight","launch":"Space","nudge":"KeyW","nudgeLeft":"KeyQ","nudgeRight":"KeyE"},"views":[{"label":"Arcade stance","eye":[0,18,21],"scale":27},{"label":"Full table","eye":[0,28.6,25.4],"scale":30},{"label":"Low tilt","eye":[0,20.2,36.8],"scale":32},{"label":"Overhead","eye":[0,42,10],"scale":33},{"label":"Giant table","eye":[0,15,18],"scale":9,"hudZ":-0.6,"hudY":0.22}]};</script>
+<script type="module" src="../../xr/pinball-xr.js"></script>
+<script type="module" src="dist/bundle.js"></script>
+</body>
+</html>

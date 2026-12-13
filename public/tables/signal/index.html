@@ -1,0 +1,2447 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="pillowfort:mobile-ready">
+  <title>SIGNAL Pinball</title>
+  <script src="https://www.gstatic.com/pillowfort/storage/v1.js" crossorigin="anonymous"></script><script type="importmap">
+  {"imports": {
+    "three": "../../vendor/three/build/three.module.js",
+    "three/addons/": "../../vendor/three/addons/",
+    "@dimforge/rapier3d-compat": "../../vendor/rapier/rapier.mjs"
+  }}
+  </script>
+  <style>
+    @font-face {
+      font-family: 'Audiowide';
+      src: url('assets/fonts/Audiowide-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'ChakraPetch';
+      src: url('assets/fonts/ChakraPetch-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'ChakraPetch';
+      src: url('assets/fonts/ChakraPetch-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Bangers';
+      src: url('assets/fonts/Bangers-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --primary: #d98a2b;
+      --secondary: #c8323c;
+      --accent: #f4c95d;
+      --glass-teal: #3ef2a8;
+      --panel-bg: rgba(18, 13, 13, 0.86);
+      --panel-border: rgba(244, 201, 93, 0.36);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #141010;
+      color: #f7efe6;
+      font-family: 'ChakraPetch', sans-serif;
+    }
+
+    #game-root {
+      width: 100vw;
+      height: 100dvh;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #pinball-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+
+    /* Diegetic Urban Dusk Arcade HUD Overlay */
+    #hud-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: stretch;
+      padding: 14px;
+      z-index: 10;
+    }
+
+    .hud-col {
+      width: 212px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+    }
+
+    .hud-panel {
+      background: rgba(18, 13, 13, 0.92);
+      border: 1.5px solid var(--panel-border);
+      border-radius: 7px;
+      padding: 7px 9px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.62), inset 0 0 12px rgba(232, 168, 56, 0.06);
+      pointer-events: auto;
+    }
+
+    .hud-ico {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      display: inline-block;
+      vertical-align: middle;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .hud-ico-sm {
+      width: 11px;
+      height: 11px;
+    }
+
+    .hud-ico-lg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .ico-stat {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .icon-meter-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-top: 7px;
+    }
+
+    .icon-meter-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--accent);
+    }
+
+    .icon-meter-row .meter-track {
+      flex: 1;
+      margin-top: 0;
+      height: 6px;
+    }
+
+    .icon-meter-val {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 9.5px;
+      min-width: 34px;
+      text-align: right;
+      color: #f6e7d4;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .pip-track {
+      flex: 1;
+      display: flex;
+      gap: 3px;
+      height: 6px;
+    }
+
+    .pip {
+      flex: 1;
+      border-radius: 2px;
+      background: rgba(255, 240, 220, 0.12);
+      border: 1px solid rgba(232, 168, 56, 0.24);
+      transition: all 0.18s ease;
+    }
+
+    .pip.lit {
+      background: linear-gradient(90deg, #3ef2a8, #f4c95d);
+      border-color: #3ef2a8;
+      box-shadow: 0 0 6px rgba(62, 242, 168, 0.55);
+    }
+
+    .pip.vault-lit {
+      background: linear-gradient(90deg, #c82834, #f4c762);
+      border-color: #f4c762;
+      box-shadow: 0 0 6px rgba(244, 199, 98, 0.55);
+    }
+
+    .cloak-compact-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 7px;
+    }
+
+    .stem-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px 5px;
+      border-radius: 4px;
+      background: rgba(62, 242, 168, 0.1);
+      border: 1px solid rgba(62, 242, 168, 0.34);
+      color: #9effd8;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 9px;
+      flex-shrink: 0;
+    }
+
+    .cloak-compact-row .cloak-row {
+      flex: 1;
+      margin-top: 0;
+      gap: 3px;
+    }
+
+    .cloak-compact-row .cloak-letter {
+      font-size: 10.5px;
+      padding: 2px 0;
+    }
+
+    .icon-btn-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .icon-btn-row + .icon-btn-row {
+      margin-top: 5px;
+    }
+
+    .hud-icon-btn {
+      flex: 1;
+      height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #f4e4d0;
+      background: rgba(255, 240, 220, 0.06);
+      border: 1px solid rgba(244, 201, 93, 0.28);
+      border-radius: 5px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      position: relative;
+    }
+
+    .hud-icon-btn:hover {
+      background: rgba(244, 201, 93, 0.18);
+      border-color: var(--accent);
+      color: #fff8ea;
+    }
+
+    .hud-icon-btn:active {
+      transform: scale(0.94);
+    }
+
+    .hud-icon-btn.active {
+      background: linear-gradient(135deg, rgba(200, 40, 52, 0.72), rgba(217, 138, 43, 0.62));
+      border-color: var(--accent);
+      color: #fff8ee;
+      box-shadow: 0 0 8px rgba(244, 199, 98, 0.4);
+    }
+
+    .hud-icon-btn.has-offset {
+      border-color: #3ef2a8;
+      color: #9effd8;
+    }
+
+    .hud-icon-btn.muted,
+    .hud-icon-btn.off {
+      color: rgba(235, 195, 198, 0.45);
+      border-color: rgba(232, 74, 86, 0.45);
+      background: rgba(48, 12, 16, 0.45);
+    }
+
+    .hud-icon-btn.muted::after,
+    .hud-icon-btn.off::after {
+      content: '';
+      position: absolute;
+      width: 16px;
+      height: 1.8px;
+      background: #ff5b69;
+      transform: rotate(-45deg);
+      border-radius: 1px;
+    }
+
+    .stat-badge-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 3px;
+    }
+
+    .stat-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 9.5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(255, 242, 224, 0.08);
+      border: 1px solid rgba(244, 201, 93, 0.26);
+      color: #ffeec8;
+    }
+
+    .stat-chip.mult {
+      background: rgba(200, 40, 52, 0.28);
+      border-color: rgba(244, 201, 93, 0.55);
+      color: #ffd76b;
+    }
+
+    .signal-app-panel {
+      border-color: rgba(62, 242, 168, 0.45);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.68), inset 0 0 16px rgba(62, 242, 168, 0.08);
+    }
+
+    .hud-kicker {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.11em;
+      color: var(--accent);
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .live-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #3ef2a8;
+      box-shadow: 0 0 8px #3ef2a8;
+      margin-right: 5px;
+      animation: pulseBadge 0.9s infinite alternate;
+    }
+
+    .hud-city-name {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 17px;
+      line-height: 1.15;
+      color: #fff3e0;
+      text-shadow: 0 2px 10px color-mix(in srgb, var(--primary) 75%, transparent);
+      margin-top: 2px;
+    }
+
+    .hud-tagline {
+      font-size: 10.5px;
+      color: #dfd0be;
+      letter-spacing: 0.05em;
+      margin-top: 1px;
+    }
+
+    .challenge-box {
+      margin-top: 7px;
+      padding: 6px 8px;
+      border-radius: 5px;
+      background: rgba(244, 201, 93, 0.09);
+      border: 1px solid rgba(244, 201, 93, 0.34);
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .challenge-box.portal-ready {
+      background: rgba(62, 242, 168, 0.16);
+      border-color: #3ef2a8;
+      box-shadow: 0 0 12px rgba(62, 242, 168, 0.26);
+    }
+
+    .challenge-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #fff2cc;
+      letter-spacing: 0.05em;
+    }
+
+    .portal-steps-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 5px;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+
+    .portal-step-pill {
+      flex: 1;
+      text-align: center;
+      padding: 2px 4px;
+      border-radius: 3px;
+      background: rgba(255, 244, 224, 0.07);
+      border: 1px solid rgba(244, 201, 93, 0.28);
+      color: #d8c6b2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .portal-step-pill.active {
+      background: rgba(244, 201, 93, 0.2);
+      border-color: #f4c95d;
+      color: #fff8de;
+    }
+
+    .portal-step-pill.done {
+      background: rgba(62, 242, 168, 0.18);
+      border-color: #3ef2a8;
+      color: #c8ffea;
+    }
+
+    .portal-step-arrow {
+      color: #f4c95d;
+      font-size: 10px;
+      flex-shrink: 0;
+    }
+
+    .challenge-desc {
+      font-size: 10px;
+      font-weight: 700;
+      color: #ffe9be;
+      margin-top: 4px;
+      line-height: 1.28;
+    }
+
+    .challenge-box.portal-ready .challenge-desc {
+      color: #6affc4;
+    }
+
+    .cloak-row {
+      display: flex;
+      gap: 4px;
+      margin-top: 6px;
+    }
+
+    .cloak-letter {
+      flex: 1;
+      text-align: center;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 12px;
+      padding: 3px 0;
+      border-radius: 4px;
+      background: rgba(255, 240, 220, 0.06);
+      border: 1px solid rgba(232, 168, 56, 0.22);
+      color: rgba(240, 224, 204, 0.45);
+      transition: all 0.18s ease;
+    }
+
+    .cloak-letter.lit {
+      background: color-mix(in srgb, var(--accent) 30%, #2b1812);
+      border-color: var(--accent);
+      color: #fff6dc;
+      box-shadow: 0 0 8px rgba(244, 199, 98, 0.55);
+      text-shadow: 0 0 6px var(--accent);
+    }
+
+    .meter-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      margin-top: 7px;
+      color: #ebdacc;
+    }
+
+    .meter-track {
+      height: 7px;
+      margin-top: 3px;
+      border-radius: 3px;
+      background: rgba(255, 240, 220, 0.1);
+      overflow: hidden;
+      border: 1px solid rgba(232, 168, 56, 0.2);
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 2px;
+      transition: width 0.2s ease;
+    }
+
+    .meter-fill.challenge {
+      background: linear-gradient(90deg, #3ef2a8, #f4c95d);
+    }
+
+    .meter-fill.vault {
+      background: linear-gradient(90deg, #c82834, #f4c762);
+    }
+
+    .meter-fill.shield {
+      background: linear-gradient(90deg, #3b8ea5, #e8a838);
+    }
+
+    .status-pills {
+      display: flex;
+      gap: 5px;
+      margin-top: 7px;
+    }
+
+    .status-pill {
+      flex: 1;
+      height: 24px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      background: rgba(255, 240, 220, 0.06);
+      border: 1px solid rgba(232, 168, 56, 0.22);
+      color: rgba(232, 220, 206, 0.42);
+      transition: all 0.16s ease;
+    }
+
+    .status-pill.active {
+      background: rgba(62, 242, 168, 0.22);
+      border-color: #3ef2a8;
+      color: #d8ffec;
+      box-shadow: 0 0 8px rgba(62, 242, 168, 0.35);
+    }
+
+    .profile-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .hero-avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      box-shadow: 0 2px 12px rgba(200, 40, 52, 0.45);
+      overflow: hidden;
+      flex-shrink: 0;
+      background: #1b1210;
+    }
+
+    .hero-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scale(1.06);
+    }
+
+    .score-value {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 19px;
+      color: var(--accent);
+      text-shadow: 0 2px 8px rgba(232, 168, 56, 0.4);
+      line-height: 1.08;
+    }
+
+    .stats-sub {
+      font-size: 10px;
+      color: #e2ccb5;
+      font-weight: 700;
+      margin-top: 2px;
+      letter-spacing: 0.04em;
+    }
+
+    .reclaim-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+      margin-top: 7px;
+    }
+
+    .reclaim-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 4px 7px;
+      border-radius: 4px;
+      background: rgba(255, 242, 220, 0.06);
+      border: 1px solid rgba(244, 201, 93, 0.25);
+      color: var(--accent);
+    }
+
+    .reclaim-card.carrying {
+      background: rgba(62, 242, 168, 0.16);
+      border-color: #3ef2a8;
+      color: #3ef2a8;
+    }
+
+    .reclaim-val {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 11px;
+      color: #fff6dc;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .crew-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 4px;
+      margin-top: 5px;
+    }
+
+    .crew-badge {
+      height: 26px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      background: rgba(255, 240, 220, 0.05);
+      border: 1px solid rgba(232, 168, 56, 0.2);
+      color: rgba(220, 206, 192, 0.42);
+      transition: all 0.2s ease;
+    }
+
+    .crew-badge.recruited {
+      background: linear-gradient(135deg, rgba(217, 138, 43, 0.35), rgba(200, 50, 60, 0.4));
+      border-color: #f4c95d;
+      color: #fff6dc;
+      box-shadow: 0 0 8px rgba(244, 201, 93, 0.35);
+    }
+
+    .jackpot-badge {
+      display: none;
+      margin-top: 7px;
+      padding: 5px 7px;
+      border-radius: 4px;
+      text-align: center;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      color: #1c100d;
+      background: linear-gradient(90deg, #f4c762, #3ef2a8, #f4c762);
+      box-shadow: 0 0 12px rgba(244, 199, 98, 0.55);
+      animation: pulseBadge 0.85s infinite alternate;
+    }
+
+    .jackpot-badge.active {
+      display: block;
+    }
+
+    .jackpot-badge.crimson-swarm {
+      color: #fff6f6;
+      background: linear-gradient(90deg, #a80816, #ff1e2d, #a80816);
+      border: 1px solid #ff8c94;
+      box-shadow: 0 0 18px rgba(255, 30, 45, 0.78);
+    }
+
+    /* Ultra-Slim Top Notice Bar (Essential Timed Features, Red Alerts & Ball/Portal Locks Only) */
+    #top-notice-bar {
+      position: absolute;
+      top: 4px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-6px);
+      z-index: 18;
+      pointer-events: none;
+      opacity: 0;
+      height: 26px;
+      padding: 0 12px 3px;
+      border-radius: 5px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: min(500px, calc(100vw - 540px));
+      background: rgba(16, 12, 13, 0.94);
+      border: 1.5px solid #3ef2a8;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.72), 0 0 12px rgba(62, 242, 168, 0.28);
+      transition: opacity 0.16s ease, transform 0.16s ease, border-color 0.16s ease;
+      overflow: hidden;
+    }
+
+    #top-notice-bar.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    #top-notice-bar.mode-red-alert {
+      background: linear-gradient(90deg, rgba(48, 8, 14, 0.96), rgba(24, 6, 10, 0.96));
+      border-color: #ff2436;
+      animation: redAlertPulse 0.72s infinite alternate;
+    }
+
+    #top-notice-bar.mode-red-alert.urgent {
+      border-color: #ffd24c;
+      animation: redAlertPulse 0.34s infinite alternate;
+    }
+
+    #top-notice-bar.mode-rally {
+      background: linear-gradient(90deg, rgba(14, 34, 28, 0.96), rgba(24, 10, 14, 0.96));
+      border-color: #3ef2a8;
+      animation: rallyPulse 0.85s infinite alternate;
+    }
+
+    #top-notice-bar.mode-rally.urgent {
+      border-color: #ff4d5a;
+      animation: redAlertPulse 0.4s infinite alternate;
+    }
+
+    #top-notice-bar.mode-hold {
+      border-color: #3ef2a8;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.72), 0 0 12px rgba(62, 242, 168, 0.35);
+    }
+
+    #top-notice-bar.mode-city-pause {
+      border-color: #f4c95d;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.72), 0 0 12px rgba(244, 201, 93, 0.38);
+    }
+
+    #top-notice-bar.mode-shield {
+      border-color: #3b8ea5;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.72), 0 0 12px rgba(59, 142, 165, 0.42);
+    }
+
+    .top-notice-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: #3ef2a8;
+      box-shadow: 0 0 8px #3ef2a8;
+    }
+
+    #top-notice-bar.mode-red-alert .top-notice-dot {
+      background: #ff2436;
+      box-shadow: 0 0 8px #ff2436;
+    }
+
+    #top-notice-bar.mode-city-pause .top-notice-dot {
+      background: #f4c95d;
+      box-shadow: 0 0 8px #f4c95d;
+    }
+
+    #top-notice-bar.mode-shield .top-notice-dot {
+      background: #5ce1ff;
+      box-shadow: 0 0 8px #5ce1ff;
+    }
+
+    #top-notice-badge {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+      color: #3ef2a8;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    #top-notice-bar.mode-red-alert #top-notice-badge {
+      color: #ff4d5a;
+      text-shadow: 0 0 6px rgba(255, 30, 45, 0.75);
+    }
+
+    #top-notice-bar.mode-city-pause #top-notice-badge {
+      color: #f4c95d;
+    }
+
+    #top-notice-bar.mode-shield #top-notice-badge {
+      color: #7eeeff;
+    }
+
+    #top-notice-text {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      color: #fff6ea;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    #top-notice-timer {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 10.5px;
+      color: #ffd24c;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+      margin-left: auto;
+    }
+
+    .top-notice-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: rgba(255, 242, 224, 0.14);
+    }
+
+    #top-notice-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #3ef2a8, #f4c95d);
+      transition: width 0.08s linear;
+    }
+
+    #top-notice-bar.mode-red-alert #top-notice-bar-fill {
+      background: linear-gradient(90deg, #ff1e2d, #ff6a3d, #ffd24c);
+    }
+
+    #top-notice-bar.mode-rally #top-notice-bar-fill {
+      background: linear-gradient(90deg, #c82834, #f4c95d, #3ef2a8);
+    }
+
+    #top-notice-bar.mode-shield #top-notice-bar-fill {
+      background: linear-gradient(90deg, #3b8ea5, #7eeeff, #f4c95d);
+    }
+
+    @keyframes redAlertPulse {
+      from { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.78), 0 0 10px rgba(255, 24, 42, 0.45); }
+      to { box-shadow: 0 4px 18px rgba(0, 0, 0, 0.82), 0 0 20px rgba(255, 36, 54, 0.82); }
+    }
+
+    @keyframes rallyPulse {
+      from { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.78), 0 0 10px rgba(62, 242, 168, 0.35); }
+      to { box-shadow: 0 4px 18px rgba(0, 0, 0, 0.82), 0 0 18px rgba(62, 242, 168, 0.68); }
+    }
+
+    /* Signal App Crowdsource Rally Strip (5 Crimson-Hooded Organizers) */
+    .rally-roster-block {
+      margin-top: 7px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(62, 242, 168, 0.24);
+    }
+
+    .rally-roster-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #ffd8da;
+    }
+
+    #hud-rally-meter-text {
+      color: #3ef2a8;
+    }
+
+    .rally-avatars-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 4px;
+      margin-top: 5px;
+    }
+
+    .rally-avatar {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      opacity: 0.52;
+      filter: grayscale(0.55) brightness(0.8);
+      transition: transform 0.2s ease, opacity 0.2s ease, filter 0.2s ease;
+    }
+
+    .rally-avatar-ring {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      overflow: hidden;
+      border: 2px solid rgba(200, 40, 52, 0.72);
+      background: #1b1012;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+    }
+
+    .rally-avatar-ring img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .rally-avatar-name {
+      font-size: 8px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #cdb8aa;
+    }
+
+    .rally-avatar.rallied {
+      opacity: 1;
+      filter: none;
+      transform: translateY(-1px) scale(1.04);
+    }
+
+    .rally-avatar.rallied .rally-avatar-ring {
+      border-color: #3ef2a8;
+      box-shadow: 0 0 10px rgba(62, 242, 168, 0.72), 0 0 4px rgba(244, 201, 93, 0.65);
+    }
+
+    .rally-avatar.rallied .rally-avatar-name {
+      color: #fff6dc;
+    }
+
+    .meter-fill.crowdsource {
+      background: linear-gradient(90deg, #c82834, #f4c95d, #3ef2a8);
+    }
+
+    /* Crisp Crimson & Gold Screen Flash / Vignette Pulse (keeps center clear for the ball) */
+    #rally-flash-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+      opacity: 0;
+      will-change: opacity, transform;
+    }
+
+    #rally-flash-overlay.flash-rally-hit {
+      background: radial-gradient(
+        circle at 50% 54%,
+        rgba(255, 210, 76, 0.04) 0%,
+        rgba(255, 210, 76, 0.09) 46%,
+        rgba(230, 41, 61, 0.34) 82%,
+        rgba(200, 24, 42, 0.56) 100%
+      );
+      box-shadow: inset 0 0 42px rgba(255, 210, 76, 0.45), inset 0 0 92px rgba(230, 41, 61, 0.55);
+      animation: rallyHitFlash 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    #rally-flash-overlay.flash-rally-trigger {
+      background: radial-gradient(
+        circle at 50% 52%,
+        rgba(255, 232, 148, 0.16) 0%,
+        rgba(244, 201, 93, 0.22) 38%,
+        rgba(230, 41, 61, 0.46) 76%,
+        rgba(176, 14, 34, 0.72) 100%
+      );
+      box-shadow: inset 0 0 64px rgba(255, 210, 76, 0.75), inset 0 0 136px rgba(230, 41, 61, 0.78);
+      animation: rallyTriggerFlash 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    #rally-flash-overlay.flash-rally-victory {
+      background: radial-gradient(
+        circle at 50% 52%,
+        rgba(255, 236, 168, 0.14) 0%,
+        rgba(62, 242, 168, 0.22) 42%,
+        rgba(244, 201, 93, 0.42) 78%,
+        rgba(200, 40, 52, 0.58) 100%
+      );
+      box-shadow: inset 0 0 68px rgba(62, 242, 168, 0.7), inset 0 0 130px rgba(255, 210, 76, 0.65);
+      animation: rallyTriggerFlash 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    #rally-flash-overlay.flash-celebration {
+      background: radial-gradient(
+        circle at 50% 50%,
+        rgba(255, 244, 188, 0.12) 0%,
+        rgba(244, 201, 93, 0.22) 38%,
+        rgba(62, 242, 168, 0.32) 68%,
+        rgba(230, 41, 61, 0.54) 100%
+      );
+      box-shadow:
+        inset 0 0 72px rgba(255, 210, 76, 0.8),
+        inset 0 0 140px rgba(62, 242, 168, 0.55);
+      animation: rallyTriggerFlash 760ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes rallyHitFlash {
+      0% { opacity: 0; }
+      18% { opacity: 0.92; }
+      100% { opacity: 0; }
+    }
+
+    @keyframes rallyTriggerFlash {
+      0% { opacity: 0; transform: scale(1.03); }
+      14% { opacity: 1; transform: scale(1); }
+      38% { opacity: 0.52; transform: scale(1); }
+      52% { opacity: 0.78; transform: scale(1.01); }
+      100% { opacity: 0; transform: scale(1); }
+    }
+
+    .handoff-toast {
+      display: none;
+      margin-top: 7px;
+      padding: 6px 8px;
+      border-radius: 5px;
+      background: linear-gradient(135deg, rgba(20, 48, 42, 0.94), rgba(32, 24, 16, 0.94));
+      border: 1.5px solid #3ef2a8;
+      box-shadow: 0 0 14px rgba(62, 242, 168, 0.35), inset 0 0 10px rgba(62, 242, 168, 0.14);
+      animation: handoffPop 0.25s ease-out;
+    }
+
+    .handoff-toast.active {
+      display: block;
+    }
+
+    .handoff-toast-kicker {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 9px;
+      letter-spacing: 0.06em;
+      color: #3ef2a8;
+      line-height: 1.2;
+    }
+
+    .handoff-toast-body {
+      font-size: 10px;
+      font-weight: 700;
+      color: #fff6dc;
+      margin-top: 2px;
+      line-height: 1.25;
+    }
+
+    @keyframes handoffPop {
+      from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @keyframes pulseBadge {
+      from { transform: scale(0.98); filter: brightness(0.96); }
+      to { transform: scale(1.02); filter: brightness(1.1); }
+    }
+
+    .city-preview-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 6px;
+    }
+
+    .city-nav-btn {
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'ChakraPetch', sans-serif;
+      font-weight: 700;
+      font-size: 10px;
+      color: #fff3d6;
+      background: rgba(34, 24, 22, 0.94);
+      border: 1px solid var(--panel-border);
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+
+    .city-nav-btn:hover {
+      background: rgba(244, 201, 93, 0.2);
+      border-color: var(--accent);
+    }
+
+    .city-select {
+      flex: 1;
+      min-width: 0;
+      height: 24px;
+      padding: 0 6px;
+      font-family: 'ChakraPetch', sans-serif;
+      font-weight: 700;
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      color: #fff5de;
+      background: rgba(26, 18, 17, 0.96);
+      border: 1px solid var(--panel-border);
+      border-radius: 4px;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .city-select:focus {
+      border-color: var(--accent);
+    }
+
+    .radio-panel {
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .radio-panel.incoming {
+      border-color: rgba(62, 242, 168, 0.78);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.68), inset 0 0 18px rgba(62, 242, 168, 0.16);
+    }
+
+    .radio-panel.alert {
+      border-color: rgba(232, 74, 86, 0.85);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.68), inset 0 0 18px rgba(232, 74, 86, 0.2);
+    }
+
+    .radio-channel-tag {
+      font-size: 8.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: rgba(62, 242, 168, 0.16);
+      border: 1px solid rgba(62, 242, 168, 0.42);
+      color: #c8ffeb;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .radio-panel.alert .radio-channel-tag {
+      background: rgba(232, 74, 86, 0.22);
+      border-color: rgba(232, 74, 86, 0.65);
+      color: #ffd6da;
+    }
+
+    .radio-feed {
+      font-size: 9.5px;
+      line-height: 1.28;
+      color: #f4e6d6;
+      margin-top: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .highscores-list {
+      list-style: none;
+      margin-top: 5px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .hs-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: #e0d0c0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hs-row span:first-child {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .controls-hint {
+      font-size: 10.5px;
+      line-height: 1.4;
+      color: #dac8b6;
+      margin-top: 3px;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 5px;
+      margin-top: 7px;
+    }
+
+    .arcade-btn {
+      flex: 1;
+      font-family: 'ChakraPetch', sans-serif;
+      font-weight: 700;
+      font-size: 10px;
+      letter-spacing: 0.05em;
+      color: #f7efe6;
+      background: rgba(34, 24, 22, 0.92);
+      border: 1.5px solid var(--accent);
+      border-radius: 5px;
+      padding: 6px 5px;
+      cursor: pointer;
+      transition: transform 0.1s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .arcade-btn:hover {
+      background: rgba(232, 168, 56, 0.2);
+      box-shadow: 0 0 8px rgba(232, 168, 56, 0.3);
+    }
+
+    .arcade-btn:active {
+      transform: scale(0.96);
+    }
+
+    /* Sidebar Camera View Switcher Row */
+    .cam-view-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 6px;
+    }
+
+    .cam-view-btn {
+      flex: 1;
+      font-family: 'ChakraPetch', sans-serif;
+      font-weight: 700;
+      font-size: 9.5px;
+      letter-spacing: 0.04em;
+      color: #e6d5c3;
+      background: rgba(255, 240, 220, 0.06);
+      border: 1px solid rgba(244, 201, 93, 0.24);
+      border-radius: 4px;
+      padding: 5px 4px;
+      cursor: pointer;
+      white-space: nowrap;
+      text-align: center;
+      transition: all 0.14s ease;
+    }
+
+    .cam-view-btn:hover {
+      background: rgba(244, 201, 93, 0.18);
+      border-color: var(--accent);
+      color: #fff8ea;
+    }
+
+    .cam-view-btn.active {
+      background: linear-gradient(135deg, rgba(200, 40, 52, 0.72), rgba(217, 138, 43, 0.62));
+      border-color: var(--accent);
+      color: #fff8ee;
+      box-shadow: 0 0 8px rgba(244, 199, 98, 0.4);
+    }
+
+    .cam-view-btn.reset-btn {
+      flex: 0 0 auto;
+      padding: 5px 7px;
+      font-size: 11px;
+      opacity: 0.7;
+    }
+
+    .cam-view-btn.reset-btn.has-offset {
+      opacity: 1;
+      border-color: #3ef2a8;
+      color: #c8ffeb;
+    }
+
+    .arcade-btn.vo-btn {
+      border-color: rgba(62, 242, 168, 0.55);
+      color: #c8ffeb;
+    }
+
+    .arcade-btn.vo-btn.muted {
+      border-color: rgba(232, 74, 86, 0.52);
+      color: rgba(235, 195, 198, 0.7);
+    }
+
+    /* Sidebar Live Dispatch / Callout Card (never overlaps playfield) */
+    #callout-banner {
+      border-color: rgba(244, 201, 93, 0.24);
+      padding: 6px 9px;
+      min-height: 46px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+    }
+
+    #callout-banner.visible {
+      border-color: var(--accent);
+      background: rgba(28, 18, 16, 0.94);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65), 0 0 14px rgba(244, 201, 93, 0.26);
+    }
+
+    #callout-banner.epic {
+      border-color: #ffd24c;
+      background: linear-gradient(135deg, rgba(44, 10, 16, 0.95), rgba(14, 34, 28, 0.94));
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.72), 0 0 18px rgba(230, 41, 61, 0.45);
+    }
+
+    #callout-banner.epic.victory {
+      border-color: #3ef2a8;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.72), 0 0 18px rgba(62, 242, 168, 0.45);
+    }
+
+    #callout-title {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 11px;
+      line-height: 1.22;
+      color: rgba(255, 244, 218, 0.62);
+      letter-spacing: 0.04em;
+      transition: color 0.18s ease, text-shadow 0.18s ease;
+    }
+
+    #callout-banner.visible #callout-title {
+      color: #fff6e0;
+      text-shadow: 0 1px 8px rgba(200, 40, 52, 0.65);
+    }
+
+    #callout-sub {
+      font-size: 9.5px;
+      font-weight: 700;
+      line-height: 1.25;
+      color: rgba(244, 201, 93, 0.6);
+      margin-top: 2px;
+      letter-spacing: 0.04em;
+      transition: color 0.18s ease;
+    }
+
+    #callout-banner.visible #callout-sub {
+      color: var(--accent);
+    }
+
+    #callout-banner.epic.victory #callout-sub {
+      color: #3ef2a8;
+    }
+
+    /* Touch Action Bar */
+    #touch-bar {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      z-index: 14;
+      pointer-events: none;
+    }
+
+    #touch-bar.hidden {
+      display: none;
+    }
+
+    .touch-btn {
+      pointer-events: auto;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      color: #fff6ea;
+      background: rgba(24, 17, 16, 0.88);
+      border: 1.5px solid var(--accent);
+      border-radius: 6px;
+      padding: 10px 14px;
+      cursor: pointer;
+      touch-action: none;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+    }
+
+    .touch-btn:active, .touch-btn.pressed {
+      background: color-mix(in srgb, var(--secondary) 65%, #1e1210);
+      border-color: var(--secondary);
+      transform: scale(0.95);
+    }
+
+    /* Spray-Can Plunger Power Gauge */
+    #skillshot-gauge {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(320px, 76vw);
+      background: rgba(18, 13, 13, 0.92);
+      border: 1.5px solid var(--accent);
+      border-radius: 8px;
+      padding: 8px 12px 9px;
+      z-index: 16;
+      pointer-events: none;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7), inset 0 0 14px rgba(244, 199, 98, 0.12);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    #skillshot-gauge.hidden {
+      opacity: 0;
+      transform: translateX(-50%) translateY(10px);
+      pointer-events: none;
+    }
+
+    #skillshot-gauge.sweet {
+      border-color: #3ef2a8;
+      box-shadow: 0 0 18px rgba(62, 242, 168, 0.5), inset 0 0 14px rgba(62, 242, 168, 0.18);
+    }
+
+    .skillshot-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #ffeec8;
+      margin-bottom: 5px;
+    }
+
+    #skillshot-pct {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 12px;
+      color: var(--accent);
+    }
+
+    #skillshot-gauge.sweet #skillshot-pct {
+      color: #3ef2a8;
+    }
+
+    .skillshot-track {
+      position: relative;
+      height: 15px;
+      border-radius: 4px;
+      background: rgba(255, 242, 224, 0.09);
+      border: 1px solid rgba(232, 168, 56, 0.35);
+      overflow: hidden;
+    }
+
+    .skillshot-sweet-zone {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 56%;
+      width: 18%;
+      background: linear-gradient(180deg, rgba(62, 242, 168, 0.42), rgba(244, 199, 98, 0.48));
+      border-left: 2px solid #3ef2a8;
+      border-right: 2px solid #3ef2a8;
+      z-index: 1;
+    }
+
+    .skillshot-ticks {
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to right,
+        transparent 0,
+        transparent calc(25% - 1px),
+        rgba(255, 245, 225, 0.25) calc(25% - 1px),
+        rgba(255, 245, 225, 0.25) 25%
+      );
+      z-index: 2;
+    }
+
+    #skillshot-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      background: linear-gradient(90deg, #c82834, #e8a838 55%, #3ef2a8 70%, #f4c762);
+      z-index: 2;
+      opacity: 0.85;
+    }
+
+    #skillshot-needle {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0%;
+      width: 3px;
+      background: #ffffff;
+      box-shadow: 0 0 8px #ffffff;
+      z-index: 3;
+      transform: translateX(-1.5px);
+    }
+
+    .skillshot-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 4px;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #d8c6b4;
+    }
+
+    #skillshot-status {
+      color: var(--accent);
+    }
+
+    #skillshot-gauge.sweet #skillshot-status {
+      color: #3ef2a8;
+    }
+
+    /* Title & Game Over Overlays */
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(24, 16, 14, 0.42), rgba(10, 7, 7, 0.78));
+      z-index: 30;
+      padding: 18px;
+    }
+
+    .modal-backdrop.hidden {
+      display: none;
+    }
+
+    .arcade-modal {
+      width: min(450px, 92vw);
+      background: linear-gradient(180deg, rgba(28, 19, 18, 0.95), rgba(16, 11, 11, 0.97));
+      border: 2px solid var(--accent);
+      border-radius: 10px;
+      padding: 22px 24px 20px;
+      text-align: center;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.75), inset 0 0 24px rgba(232, 168, 56, 0.1);
+    }
+
+    .modal-emblem {
+      width: 112px;
+      height: 112px;
+      margin: 0 auto 10px;
+      border-radius: 50%;
+      border: 3px solid var(--accent);
+      box-shadow: 0 4px 22px rgba(200, 40, 52, 0.5);
+      overflow: hidden;
+      background: #1b1210;
+    }
+
+    .modal-emblem img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scale(1.06);
+    }
+
+    .modal-title {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 26px;
+      line-height: 1.15;
+      color: #fff6ea;
+      text-shadow: 0 2px 14px rgba(200, 40, 52, 0.7);
+    }
+
+    .modal-sub {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.11em;
+      color: var(--accent);
+      margin-top: 5px;
+    }
+
+    .modal-desc {
+      font-size: 12.5px;
+      line-height: 1.46;
+      color: #e6d6c5;
+      margin-top: 10px;
+    }
+
+    /* Punchy Urban Graffiti / SIGNAL "How to Win" Callout */
+    .win-callout {
+      margin-top: 12px;
+      padding: 10px 12px 9px;
+      border-radius: 7px;
+      text-align: left;
+      background:
+        linear-gradient(135deg, rgba(200, 40, 52, 0.16) 0%, rgba(16, 12, 13, 0.92) 48%, rgba(62, 242, 168, 0.12) 100%);
+      border: 1.5px solid rgba(244, 201, 93, 0.62);
+      box-shadow: inset 0 0 18px rgba(244, 201, 93, 0.08), 0 4px 16px rgba(0, 0, 0, 0.45);
+      position: relative;
+    }
+
+    .win-callout-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 7px;
+    }
+
+    .win-callout-kicker {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      color: #ffd24c;
+      text-shadow: 0 0 10px rgba(255, 210, 76, 0.45);
+    }
+
+    .win-callout-tag {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      color: #161010;
+      background: linear-gradient(90deg, #3ef2a8, #f4c95d);
+      padding: 2px 6px;
+      border-radius: 3px;
+    }
+
+    .win-steps {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .win-step {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      line-height: 1.3;
+      color: #f4e6d4;
+    }
+
+    .win-step-num {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 10.5px;
+      color: #fff8ec;
+      background: linear-gradient(135deg, #c82834, #d98a2b);
+      border: 1px solid #f4c95d;
+      box-shadow: 0 0 8px rgba(200, 40, 52, 0.45);
+    }
+
+    .win-step b {
+      color: #fff6df;
+    }
+
+    .win-step em {
+      font-style: normal;
+      font-weight: 700;
+      color: #3ef2a8;
+    }
+
+    .win-bonus-tip {
+      margin-top: 7px;
+      padding-top: 6px;
+      border-top: 1px dashed rgba(244, 201, 93, 0.32);
+      font-size: 10.5px;
+      line-height: 1.32;
+      color: #ffe39e;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .win-bonus-pill {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 9px;
+      letter-spacing: 0.06em;
+      color: #fff6e6;
+      background: rgba(200, 40, 52, 0.72);
+      border: 1px solid rgba(255, 210, 76, 0.7);
+      padding: 1px 5px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+
+    .intro-goal-badge {
+      font-family: 'ChakraPetch', sans-serif;
+      font-weight: 700;
+      font-size: 10.5px;
+      letter-spacing: 0.05em;
+      color: #c8ffea;
+      background: rgba(16, 28, 26, 0.84);
+      border: 1px solid rgba(62, 242, 168, 0.55);
+      border-radius: 4px;
+      padding: 3px 10px;
+      text-align: center;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+    }
+
+    @media (max-height: 620px), (max-width: 760px) {
+      .arcade-modal { padding: 14px 16px 14px; }
+      .modal-emblem { width: 72px; height: 72px; margin-bottom: 6px; }
+      .modal-title { font-size: 21px; }
+      .win-callout { margin-top: 8px; padding: 7px 9px; }
+      .win-step { font-size: 10.5px; gap: 6px; }
+      .win-step-num { width: 17px; height: 17px; font-size: 9.5px; }
+      .win-bonus-tip { font-size: 9.5px; margin-top: 5px; padding-top: 5px; }
+      .play-cta { margin-top: 10px; padding: 9px 14px; font-size: 15px; }
+    }
+
+    .play-cta {
+      margin-top: 16px;
+      width: 100%;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 18px;
+      letter-spacing: 0.12em;
+      color: #fff8ee;
+      background: linear-gradient(135deg, #c82834, #8f1a24);
+      border: 2px solid #f4c762;
+      border-radius: 8px;
+      padding: 12px 18px;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(200, 40, 52, 0.45);
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+
+    .play-cta:hover {
+      filter: brightness(1.12);
+      transform: translateY(-1px);
+    }
+
+    .play-cta:active {
+      transform: scale(0.97);
+    }
+
+    .initials-row {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      margin: 14px 0 8px;
+    }
+
+    .initial-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .initial-btn {
+      width: 44px;
+      height: 24px;
+      border: 1px solid var(--accent);
+      background: rgba(232, 168, 56, 0.14);
+      color: #fff4e4;
+      border-radius: 4px;
+      cursor: pointer;
+      font-weight: 700;
+    }
+
+    .initial-char {
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 22px;
+      color: var(--accent);
+      background: rgba(255, 240, 220, 0.08);
+      border: 1.5px solid var(--accent);
+      border-radius: 6px;
+    }
+
+    /* Responsive layout for narrow/editor viewports & portrait mobile */
+    @media (max-width: 1040px) {
+      .hud-col { width: 180px; }
+      .hud-city-name { font-size: 14px; }
+      .score-value { font-size: 16px; }
+      .desktop-only { display: none; }
+      #top-notice-bar { max-width: min(380px, calc(100vw - 388px)); }
+    }
+
+    @media (max-width: 760px) {
+      #hud-layer { padding: 8px; flex-direction: row; align-items: flex-start; }
+      .hud-col { width: 46%; gap: 5px; }
+      .hud-panel { padding: 6px 7px; }
+      .mobile-hide { display: none; }
+      .hero-avatar { width: 32px; height: 32px; }
+      .score-value { font-size: 14px; }
+      .hud-city-name { font-size: 13px; }
+      #top-notice-bar { max-width: calc(100vw - 16px); height: 24px; padding: 0 8px 3px; gap: 5px; }
+      #top-notice-badge, #top-notice-text, #top-notice-timer { font-size: 8.5px; }
+      #touch-bar { width: calc(100vw - 20px); justify-content: space-between; bottom: 10px; }
+      .touch-btn { padding: 11px 8px; font-size: 10px; flex: 1; }
+    }
+
+    @media (max-height: 540px) {
+      #hud-layer { padding: 8px; }
+      .hud-col { gap: 5px; }
+      .hud-panel { padding: 6px 8px; }
+      .mobile-hide { display: none; }
+    }
+
+    /* Opening Story Intro Overlay (4 Atmospheric Beats + Instant Skip) */
+    #story-intro-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 32;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(16, 10, 12, 0.84), rgba(8, 5, 7, 0.96));
+      padding: 16px;
+      opacity: 1;
+      transition: opacity 0.28s ease;
+    }
+
+    #story-intro-overlay.hidden {
+      display: none;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .intro-frame {
+      position: relative;
+      width: min(760px, 94vw);
+      aspect-ratio: 16 / 9;
+      max-height: min(460px, 84dvh);
+      border-radius: 12px;
+      overflow: hidden;
+      border: 2px solid var(--accent);
+      background: #120b0d;
+      box-shadow: 0 20px 64px rgba(0, 0, 0, 0.85), 0 0 36px rgba(200, 40, 52, 0.34);
+      cursor: pointer;
+    }
+
+    .intro-beat {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.42s ease;
+      overflow: hidden;
+    }
+
+    .intro-beat.active {
+      opacity: 1;
+    }
+
+    .intro-bg-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scale(1.06);
+      transition: transform 2.6s ease-out;
+      filter: contrast(1.06) saturate(1.12);
+    }
+
+    .intro-beat.active .intro-bg-img {
+      transform: scale(1.15);
+    }
+
+    .intro-bg-mural {
+      object-position: 46% 56%;
+      transform: scale(1.25);
+    }
+
+    .intro-beat.active .intro-bg-mural {
+      transform: scale(1.36);
+    }
+
+    .intro-scrim {
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(180deg, rgba(12, 6, 9, 0.52) 0%, rgba(12, 6, 9, 0.08) 42%, rgba(12, 6, 9, 0.88) 100%);
+    }
+
+    /* Animated WiFi signal rings on Beat 2 */
+    .intro-wifi-pulse {
+      position: absolute;
+      left: 50%;
+      top: 44%;
+      width: 110px;
+      height: 110px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      border: 3px solid rgba(62, 242, 168, 0.85);
+      box-shadow: 0 0 20px rgba(62, 242, 168, 0.65), inset 0 0 14px rgba(244, 201, 93, 0.5);
+      opacity: 0;
+    }
+
+    .intro-beat.active .intro-wifi-pulse {
+      animation: introWifiExpand 1.6s ease-out infinite;
+    }
+
+    .intro-beat.active .intro-wifi-pulse.delay-1 {
+      animation-delay: 0.52s;
+      border-color: rgba(244, 201, 93, 0.88);
+    }
+
+    .intro-beat.active .intro-wifi-pulse.delay-2 {
+      animation-delay: 1.04s;
+      border-color: rgba(230, 41, 61, 0.85);
+    }
+
+    @keyframes introWifiExpand {
+      0% { width: 52px; height: 52px; opacity: 0.95; }
+      100% { width: 320px; height: 320px; opacity: 0; }
+    }
+
+    /* Swirling portal + golden spray can sweep on Beat 3 */
+    .intro-portal-vortex {
+      position: absolute;
+      left: 50%;
+      top: 44%;
+      width: min(240px, 38vw);
+      height: min(240px, 38vw);
+      transform: translate(-50%, -50%) scale(0.72) rotate(0deg);
+      filter: drop-shadow(0 0 28px rgba(62, 242, 168, 0.72)) drop-shadow(0 0 18px rgba(244, 201, 93, 0.6));
+      opacity: 0.95;
+    }
+
+    .intro-beat.active .intro-portal-vortex {
+      animation: introPortalSpin 2.6s ease-out forwards;
+    }
+
+    @keyframes introPortalSpin {
+      0% { transform: translate(-50%, -50%) scale(0.62) rotate(-32deg); opacity: 0.4; }
+      35% { opacity: 1; }
+      100% { transform: translate(-50%, -50%) scale(1.12) rotate(72deg); opacity: 1; }
+    }
+
+    .intro-spray-sweep {
+      position: absolute;
+      left: 58%;
+      top: 48%;
+      width: min(100px, 16vw);
+      transform: translate(-50%, -50%) rotate(-18deg);
+      filter: drop-shadow(0 8px 22px rgba(244, 201, 93, 0.8));
+    }
+
+    .intro-beat.active .intro-spray-sweep {
+      animation: introSprayArc 2.2s ease-in-out forwards;
+    }
+
+    @keyframes introSprayArc {
+      0% { transform: translate(-120%, 24%) rotate(-32deg) scale(0.9); opacity: 0; }
+      25% { opacity: 1; }
+      70% { transform: translate(-10%, -18%) rotate(12deg) scale(1.06); opacity: 1; }
+      100% { transform: translate(15%, -8%) rotate(6deg) scale(1); opacity: 0.95; }
+    }
+
+    .intro-top-bar {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      right: 14px;
+      z-index: 4;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+    }
+
+    .intro-kicker {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: var(--accent);
+      background: rgba(16, 10, 12, 0.78);
+      border: 1px solid rgba(244, 201, 93, 0.45);
+      border-radius: 4px;
+      padding: 4px 9px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .intro-skip-btn {
+      pointer-events: auto;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+      color: #fff6e6;
+      background: rgba(200, 40, 52, 0.86);
+      border: 1.5px solid var(--accent);
+      border-radius: 6px;
+      padding: 6px 12px;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+
+    .intro-skip-btn:hover {
+      filter: brightness(1.14);
+      transform: translateY(-1px);
+    }
+
+    .intro-skip-btn:active {
+      transform: scale(0.95);
+    }
+
+    .intro-caption-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 4;
+      padding: 14px 18px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+      pointer-events: none;
+    }
+
+    .intro-caption {
+      font-family: 'Audiowide', sans-serif;
+      font-size: clamp(14px, 2.2vw, 20px);
+      line-height: 1.25;
+      text-align: center;
+      color: #fff8eb;
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95), 0 0 18px rgba(200, 40, 52, 0.55);
+      letter-spacing: 0.04em;
+      max-width: 92%;
+    }
+
+    .intro-pips {
+      display: flex;
+      gap: 6px;
+      width: min(220px, 60%);
+    }
+
+    .intro-pip {
+      flex: 1;
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(255, 240, 220, 0.24);
+      overflow: hidden;
+    }
+
+    .intro-pip.done {
+      background: #3ef2a8;
+      box-shadow: 0 0 8px rgba(62, 242, 168, 0.65);
+    }
+
+    .intro-pip.active {
+      background: var(--accent);
+      box-shadow: 0 0 10px rgba(244, 201, 93, 0.75);
+    }
+  </style>
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="pinball-canvas"></canvas>
+
+    <!-- Ultra-Slim Top Notice Bar (Essential Timed Features, Red Alerts & Ball/Portal Locks Only) -->
+    <div id="top-notice-bar" role="status" aria-live="polite">
+      <span class="top-notice-dot" id="top-notice-dot"></span>
+      <span id="top-notice-badge">RED ALERT</span>
+      <span id="top-notice-text">HIT TOWER VAULT NOW!</span>
+      <span id="top-notice-timer">18.0s</span>
+      <div class="top-notice-track"><div id="top-notice-bar-fill"></div></div>
+    </div>
+
+    <!-- Title Overlay -->
+    <div class="modal-backdrop" id="title-modal">
+      <div class="arcade-modal">
+        <div class="modal-emblem">
+          <img src="assets/sprites/crimson_emblem.jpg" alt="Crimson Signal Emblem">
+        </div>
+        <div class="modal-title">SIGNAL</div>
+        <div class="modal-sub">8 GLOBAL CITIES · STREET-ART PINBALL</div>
+        <div class="win-callout" aria-label="How to Win">
+          <div class="win-callout-head">
+            <span class="win-callout-kicker">⚡ HOW TO WIN</span>
+            <span class="win-callout-tag">8-CITY RUN</span>
+          </div>
+          <ol class="win-steps">
+            <li class="win-step">
+              <span class="win-step-num">1</span>
+              <span><b>Clear each City Mission</b> to open the <em>City Gate</em></span>
+            </li>
+            <li class="win-step">
+              <span class="win-step-num">2</span>
+              <span><b>Shoot the Open Gate</b> to link all <em>8 Cities</em></span>
+            </li>
+            <li class="win-step">
+              <span class="win-step-num">3</span>
+              <span>Trigger <em>"EVERY BLOCK LIT"</em> <b>Wizard Mode</b> finale!</span>
+            </li>
+          </ol>
+          <div class="win-bonus-tip">
+            <span class="win-bonus-pill">JACKPOTS</span>
+            <span>Light <b>C-L-O-A-K</b> lanes &amp; lock 3 in the <b>Tower Vault</b> for Multiball!</span>
+          </div>
+        </div>
+        <button class="play-cta" id="btn-play" type="button">PLAY</button>
+      </div>
+    </div>
+
+    <!-- Opening Story Intro Sequence (4 Visual Beats, Skippable Anytime) -->
+    <div id="story-intro-overlay" class="hidden" role="dialog" aria-label="SIGNAL Opening Story">
+      <div class="intro-frame" id="intro-frame">
+        <div class="intro-top-bar">
+          <span class="intro-kicker"><span class="live-dot"></span>SIGNAL // TRANSMISSION</span>
+          <button class="intro-skip-btn" id="btn-intro-skip" type="button">SKIP [SPACE]</button>
+        </div>
+
+        <!-- Beat 0: Connected Women Across Cities -->
+        <div class="intro-beat active" data-beat="0">
+          <img class="intro-bg-img" src="assets/backgrounds/backbox_art.jpg" alt="Connected women across cities">
+          <div class="intro-scrim"></div>
+        </div>
+
+        <!-- Beat 1: Golden Spray Can + WiFi Signal -->
+        <div class="intro-beat" data-beat="1">
+          <img class="intro-bg-img intro-bg-mural" src="assets/backgrounds/playfield_mural.jpg" alt="Crimson-cloaked women holding the golden spray can">
+          <div class="intro-wifi-pulse"></div>
+          <div class="intro-wifi-pulse delay-1"></div>
+          <div class="intro-wifi-pulse delay-2"></div>
+          <div class="intro-scrim"></div>
+        </div>
+
+        <!-- Beat 2: Tagging a Fresh Portal Mural on Brick -->
+        <div class="intro-beat" data-beat="2">
+          <img class="intro-bg-img" src="assets/backgrounds/brick_wall.png" alt="Urban brick wall">
+          <img class="intro-portal-vortex" src="assets/sprites/graffiti_portal.png" alt="Glowing graffiti wall portal">
+          <img class="intro-spray-sweep" src="assets/sprites/golden_spray_can.png" alt="Golden spray can">
+          <div class="intro-scrim"></div>
+        </div>
+
+        <!-- Beat 3: Jump Straight Through Into the City -->
+        <div class="intro-beat" data-beat="3">
+          <img class="intro-bg-img" src="assets/backgrounds/city_oakland.jpg" alt="Oakland skyline at golden hour">
+          <div class="intro-wifi-pulse"></div>
+          <div class="intro-wifi-pulse delay-1"></div>
+          <div class="intro-scrim"></div>
+        </div>
+
+        <div class="intro-caption-bar">
+          <div class="intro-caption" id="intro-caption">Connected women across cities. Mutual aid on lock.</div>
+          <div class="intro-goal-badge">GOAL: Clear City Missions → Open City Gates → Link All 8 Cities for EVERY BLOCK LIT!</div>
+          <div class="intro-pips" id="intro-pips">
+            <div class="intro-pip active"></div>
+            <div class="intro-pip"></div>
+            <div class="intro-pip"></div>
+            <div class="intro-pip"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="hud-layer">
+      <!-- Left HUD Column: Compact Icon-Driven City Node, Meters & Controls -->
+      <div class="hud-col">
+        <div class="hud-panel">
+          <div class="hud-kicker">
+            <span class="ico-stat" title="Current City Node">
+              <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+              <span id="hud-city-counter">1/8</span>
+            </span>
+            <span class="ico-stat" title="Cities Cleared">
+              <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><path d="M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l7.1-1.01L12 2z"/></svg>
+              <span id="hud-completed-count">0/8</span>
+            </span>
+          </div>
+          <div class="hud-city-name" id="hud-city-name" title="Oakland — Golden Hour Solidarity">OAKLAND</div>
+
+          <div class="city-preview-bar" id="city-preview-bar">
+            <button class="city-nav-btn" id="btn-city-prev" type="button" title="Previous City ([)">◀</button>
+            <select class="city-select" id="city-preview-select" aria-label="Preview City" title="Switch City">
+              <option value="0">1 · OAKLAND</option>
+              <option value="1">2 · LOS ANGELES</option>
+              <option value="2">3 · ATLANTA</option>
+              <option value="3">4 · MINNEAPOLIS</option>
+              <option value="4">5 · BALTIMORE</option>
+              <option value="5">6 · MIAMI</option>
+              <option value="6">7 · BARCELONA</option>
+              <option value="7">8 · MEDELLIN</option>
+            </select>
+            <button class="city-nav-btn" id="btn-city-next" type="button" title="Next City (])">▶</button>
+          </div>
+
+          <div class="challenge-box" id="hud-challenge-box" title="City Mission & Portal Step">
+            <div class="portal-steps-row" style="margin-top:0;">
+              <span class="portal-step-pill active ico-stat" id="hud-step-mission" title="Step 1: City Mission">
+                <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
+                <span id="hud-challenge-prog">0/4</span>
+              </span>
+              <span class="portal-step-arrow">→</span>
+              <span class="portal-step-pill ico-stat" id="hud-step-portal" title="Step 2: Shoot Portal to Next City">
+                <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><path d="M5 20V6a7 7 0 0 1 14 0v14"/><path d="M9 20v-7a3 3 0 0 1 6 0v7"/></svg>
+                <span id="hud-step-portal-code">LA</span>
+              </span>
+              <span class="portal-step-pill ico-stat" id="hud-variation-chip" style="flex:0 0 auto; color:#ffd24c;" title="City Overdrive Bonus">
+                <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span id="hud-variation-stat">0%</span>
+              </span>
+            </div>
+            <div class="meter-track" style="margin-top:5px;"><div class="meter-fill challenge" id="hud-challenge-bar"></div></div>
+          </div>
+
+          <div class="cloak-compact-row" title="C-L-O-A-K Rollover Lanes & Active Music Stems">
+            <span class="stem-chip" title="Active Music Stems">
+              <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+              <span id="hud-stem-status">1/6</span>
+            </span>
+            <div class="cloak-row" id="hud-cloak-row">
+              <div class="cloak-letter" data-idx="0">C</div>
+              <div class="cloak-letter" data-idx="1">L</div>
+              <div class="cloak-letter" data-idx="2">O</div>
+              <div class="cloak-letter" data-idx="3">A</div>
+              <div class="cloak-letter" data-idx="4">K</div>
+            </div>
+          </div>
+
+          <div class="icon-meter-stack">
+            <div class="icon-meter-row" id="row-mural" title="Collaborative Mural Progress (0/4)">
+              <svg class="hud-ico" viewBox="0 0 24 24"><path d="M9 7h6v13a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7Z"/><path d="M10 7V4h4v3"/><path d="M12 4V2"/><path d="M16 4l2-1"/><path d="M16 7l3 0"/></svg>
+              <div class="pip-track" id="hud-mural-pips">
+                <span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span>
+              </div>
+              <span class="icon-meter-val" id="hud-mural-text">0/4</span>
+            </div>
+
+            <div class="icon-meter-row" id="row-gate" title="City Gate Portal Charge (0/3)">
+              <svg class="hud-ico" viewBox="0 0 24 24"><path d="M4 21V9a8 8 0 0 1 16 0v12"/><path d="M9 21v-7a3 3 0 0 1 6 0v7"/></svg>
+              <div class="meter-track"><div class="meter-fill shield" id="hud-gate-bar"></div></div>
+              <span class="icon-meter-val" id="hud-gate-text">0/3</span>
+            </div>
+
+            <div class="icon-meter-row" id="row-vault" title="Tower Vault Multiball Locks (0/3)">
+              <svg class="hud-ico" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+              <div class="pip-track" id="hud-vault-pips">
+                <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+              </div>
+              <span class="icon-meter-val" id="hud-vault-text">0/3</span>
+            </div>
+
+            <div class="icon-meter-row" id="row-shield" title="Safe Zone Drain Shield (0%)">
+              <svg class="hud-ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+              <div class="meter-track"><div class="meter-fill shield" id="hud-shield-bar"></div></div>
+              <span class="icon-meter-val" id="hud-shield-text">0%</span>
+            </div>
+          </div>
+
+          <div class="status-pills">
+            <div class="status-pill" id="pill-kickback" title="Left Outlane Kickback">
+              <svg class="hud-ico" viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+            </div>
+            <div class="status-pill" id="pill-ballsave" title="Ball Save Active">
+              <svg class="hud-ico" viewBox="0 0 24 24"><path d="M12 21s-7-4.5-9-9a5.5 5.5 0 0 1 9-6 5.5 5.5 0 0 1 9 6c-2 4.5-9 9-9 9Z"/></svg>
+            </div>
+            <div class="status-pill" id="pill-tag" title="Writer Tag Shot Lit">
+              <svg class="hud-ico" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Icon Toolbar: Camera Views & Audio/VO/Mural Toggles -->
+        <div class="hud-panel" id="controls-camera-panel">
+          <div class="icon-btn-row" aria-label="Camera View Controls">
+            <button class="hud-icon-btn active" data-cam-view="closeup" type="button" title="Play Closeup View (F1 / C)" aria-label="Play Closeup View">
+              <svg class="hud-ico" viewBox="0 0 24 24"><path d="M23 7l-7 5 7 5V7Z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+            </button>
+            <button class="hud-icon-btn" data-cam-view="low" type="button" title="Low Full-Table View (F4 / C)" aria-label="Low Full-Table View">
+              <svg class="hud-ico" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="4" rx="1"/><path d="M6 7l-3 14h18L18 7"/><line x1="8" y1="16.5" x2="11" y2="18.5"/><line x1="16" y1="16.5" x2="13" y2="18.5"/></svg>
+            </button>
+            <button class="hud-icon-btn" data-cam-view="wide" type="button" title="Wide City Vista (F2 / C)" aria-label="Wide City Vista">
+              <svg class="hud-ico" viewBox="0 0 24 24"><rect x="3" y="10" width="6" height="11"/><rect x="9" y="4" width="6" height="17"/><rect x="15" y="8" width="6" height="13"/></svg>
+            </button>
+            <button class="hud-icon-btn" data-cam-view="overhead" type="button" title="Overhead Tactical View (F3 / C)" aria-label="Overhead Tactical View">
+              <svg class="hud-ico" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+            <button class="hud-icon-btn" id="btn-cam-reset" type="button" title="Reset Camera Zoom/Tilt (R · Scroll=Zoom · Drag=Tilt)" aria-label="Reset Camera">
+              <svg class="hud-ico" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            </button>
+          </div>
+          <div class="icon-btn-row">
+            <button class="hud-icon-btn" id="btn-audio" type="button" title="Toggle Audio (M)" aria-label="Toggle Audio">
+              <svg class="hud-ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            </button>
+            <button class="hud-icon-btn" id="btn-vo-toggle" type="button" title="Toggle Voiceovers (V)" aria-label="Toggle Voiceovers">
+              <svg class="hud-ico" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
+            </button>
+            <button class="hud-icon-btn mobile-hide" id="btn-murals" type="button" title="Toggle Room Murals" aria-label="Toggle Murals">
+              <svg class="hud-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            </button>
+            <button class="hud-icon-btn mobile-hide" id="btn-clear-murals" type="button" title="Clear Room Murals" aria-label="Clear Murals">
+              <svg class="hud-ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+            </button>
+            <span class="hud-icon-btn desktop-only" style="cursor:help; flex:0 0 26px;" title="Controls: A/D Flippers · SPACE Plunger · W Nudge · C Views · Drag/Scroll Camera · R Reset · V VO · M Mute">
+              <svg class="hud-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right HUD Column: Compact Icon-Driven SIGNAL Comms, Rally, Crew & Ticker -->
+      <div class="hud-col">
+        <div class="hud-panel signal-app-panel">
+          <div class="hud-kicker">
+            <span class="ico-stat" title="Signal App Comms">
+              <span class="live-dot"></span>
+              <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="20" r="1"/></svg>
+              <span>SIGNAL</span>
+            </span>
+            <span class="ico-stat" id="hud-flow-tag" title="Flow Combo Multiplier">⚡ 0X</span>
+          </div>
+          <div class="profile-header">
+            <div class="hero-avatar" title="Signal Collective">
+              <img src="assets/sprites/crimson_emblem.jpg" alt="Crimson Signal Leader">
+            </div>
+            <div style="min-width:0; flex:1;">
+              <div class="score-value" id="hud-score" title="Score">000,000</div>
+              <div class="stat-badge-row">
+                <span class="stat-chip" title="Current Ball">
+                  <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="9.5" cy="9.5" r="2"/></svg>
+                  <span id="hud-ball-count">1/3</span>
+                </span>
+                <span class="stat-chip mult" id="hud-mult-badge" title="Playfield Multiplier">1X</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="reclaim-grid">
+            <div class="reclaim-card" id="card-supplies" title="Supplies Carried (Bank at Community Fridge)">
+              <svg class="hud-ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+              <span class="reclaim-val" id="hud-supplies">0 · 1X</span>
+            </div>
+            <div class="reclaim-card" title="Warden Bounty Jackpot">
+              <svg class="hud-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
+              <span class="reclaim-val" id="hud-bounty">25K</span>
+            </div>
+          </div>
+
+          <div class="rally-roster-block" id="hud-rally-block" title="Crowdsource Rally Organizers">
+            <div class="rally-roster-head">
+              <span class="ico-stat">
+                <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.2 19.1 19.1"/></svg>
+                <span>RALLY</span>
+              </span>
+              <span id="hud-rally-meter-text">0/3</span>
+            </div>
+            <div class="rally-avatars-row" id="hud-rally-avatars">
+              <div class="rally-avatar" data-rally-id="rally_zara" title="Zara — Mural Lead">
+                <div class="rally-avatar-ring" style="width:30px;height:30px;"><img src="assets/sprites/rally_zara.jpg" alt="Zara"></div>
+              </div>
+              <div class="rally-avatar" data-rally-id="rally_nadia" title="Nadia — Mesh Tech">
+                <div class="rally-avatar-ring" style="width:30px;height:30px;"><img src="assets/sprites/rally_nadia.jpg" alt="Nadia"></div>
+              </div>
+              <div class="rally-avatar" data-rally-id="rally_imani" title="Imani — Block Captain">
+                <div class="rally-avatar-ring" style="width:30px;height:30px;"><img src="assets/sprites/rally_imani.jpg" alt="Imani"></div>
+              </div>
+              <div class="rally-avatar" data-rally-id="rally_soraia" title="Soraia — Aid Runner">
+                <div class="rally-avatar-ring" style="width:30px;height:30px;"><img src="assets/sprites/rally_soraia.jpg" alt="Soraia"></div>
+              </div>
+              <div class="rally-avatar" data-rally-id="rally_tasha" title="Tasha — Sound Chief">
+                <div class="rally-avatar-ring" style="width:30px;height:30px;"><img src="assets/sprites/rally_tasha.jpg" alt="Tasha"></div>
+              </div>
+            </div>
+            <div class="meter-track"><div class="meter-fill crowdsource" id="hud-rally-bar"></div></div>
+          </div>
+
+          <div class="jackpot-badge" id="hud-jackpot-badge">ALL STEMS LIVE!</div>
+
+          <div class="handoff-toast" id="hud-handoff-toast" role="status" aria-live="polite">
+            <div class="handoff-toast-kicker" id="hud-handoff-kicker">HANDOFF // OAK → LA</div>
+            <div class="handoff-toast-body" id="hud-handoff-body">Mesh synced</div>
+          </div>
+        </div>
+
+        <div class="hud-panel dispatch-panel" id="callout-banner" role="status" aria-live="polite" style="min-height:38px; padding:5px 8px;">
+          <div id="callout-title">OAKLAND</div>
+          <div id="callout-sub">PULL PLUNGER FOR SKILLSHOT</div>
+        </div>
+
+        <div class="hud-panel mobile-hide" title="Recruited Crew Roles">
+          <div class="hud-kicker">
+            <span class="ico-stat">
+              <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span>CREW</span>
+            </span>
+            <span id="hud-crew-count">0/6</span>
+          </div>
+          <div class="crew-grid" id="hud-crew-grid">
+            <div class="crew-badge" data-role="writer" title="Writer — Lights Tag Shot">
+              <svg class="hud-ico" viewBox="0 0 24 24"><path d="M9 8h6v12H9Z"/><path d="M10 8V5h4v3"/><path d="M16 5l2-1"/></svg>
+            </div>
+            <div class="crew-badge" data-role="dj" title="DJ — Doubles Combos">
+              <svg class="hud-ico" viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3Z"/></svg>
+            </div>
+            <div class="crew-badge" data-role="mc" title="MC — Ball Save">
+              <svg class="hud-ico" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/></svg>
+            </div>
+            <div class="crew-badge" data-role="dancer" title="Dancer — Lights Kickback">
+              <svg class="hud-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </div>
+            <div class="crew-badge" data-role="producer" title="Producer — Adds a Ball">
+              <svg class="hud-ico" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            </div>
+            <div class="crew-badge" data-role="photographer" title="Photographer — Extra Ball">
+              <svg class="hud-ico" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z"/><circle cx="12" cy="13" r="4"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-panel radio-panel mobile-hide" id="hud-radio-panel" title="Live Signal Radio Ticker">
+          <div class="hud-kicker">
+            <span class="ico-stat">
+              <span class="live-dot"></span>
+              <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="13" rx="2"/><path d="M6 7l10-4"/><circle cx="8" cy="14" r="2"/><line x1="13" y1="12" x2="18" y2="12"/><line x1="13" y1="16" x2="18" y2="16"/></svg>
+            </span>
+            <span class="radio-channel-tag" id="hud-radio-channel">CH-01</span>
+          </div>
+          <div class="radio-feed" id="hud-radio" title="">OAKLAND RELAY // Standing by</div>
+        </div>
+
+        <div class="hud-panel desktop-only" title="High Scores">
+          <div class="hud-kicker">
+            <span class="ico-stat">
+              <svg class="hud-ico hud-ico-sm" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+              <span>TOP</span>
+            </span>
+          </div>
+          <ul class="highscores-list" id="hud-highscores"></ul>
+        </div>
+      </div>
+    </div>
+
+    <div id="rally-flash-overlay" aria-hidden="true"></div>
+
+    <div id="skillshot-gauge" class="hidden">
+      <div class="skillshot-head">
+        <span>SPRAY-CAN PLUNGER GAUGE</span>
+        <span id="skillshot-pct">0%</span>
+      </div>
+      <div class="skillshot-track">
+        <div class="skillshot-sweet-zone"></div>
+        <div class="skillshot-ticks"></div>
+        <div id="skillshot-fill"></div>
+        <div id="skillshot-needle"></div>
+      </div>
+      <div class="skillshot-foot">
+        <span id="skillshot-status">HOLD SPACE / LAUNCH · TARGET PULSING O LANE</span>
+        <span>56–74%</span>
+      </div>
+    </div>
+
+    <div id="touch-bar" class="hidden">
+      <button class="touch-btn" id="touch-left" type="button">◀ LEFT FLIP</button>
+      <button class="touch-btn launch" id="touch-launch" type="button">SPRAY LAUNCH</button>
+      <button class="touch-btn" id="touch-nudge" type="button">NUDGE</button>
+      <button class="touch-btn" id="touch-right" type="button">RIGHT FLIP ▶</button>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div class="modal-backdrop hidden" id="gameover-modal">
+      <div class="arcade-modal">
+        <div class="hud-kicker" id="go-kicker" style="justify-content:center;">SIGNAL SESSION COMPLETE</div>
+        <div class="modal-title" id="go-title" style="margin-top:4px;">FINAL SCORE</div>
+        <div class="score-value" id="go-score" style="font-size:32px; margin-top:8px;">000,000</div>
+        <div class="modal-sub" id="go-city">LAST NODE: OAKLAND</div>
+        <div class="modal-desc" style="margin-top:10px;">TAG YOUR INITIALS ON THE BRICK WALL</div>
+        <div class="initials-row" id="initials-row">
+          <div class="initial-slot">
+            <button class="initial-btn" data-slot="0" data-dir="1" type="button">▲</button>
+            <div class="initial-char" id="init-0">C</div>
+            <button class="initial-btn" data-slot="0" data-dir="-1" type="button">▼</button>
+          </div>
+          <div class="initial-slot">
+            <button class="initial-btn" data-slot="1" data-dir="1" type="button">▲</button>
+            <div class="initial-char" id="init-1">R</div>
+            <button class="initial-btn" data-slot="1" data-dir="-1" type="button">▼</button>
+          </div>
+          <div class="initial-slot">
+            <button class="initial-btn" data-slot="2" data-dir="1" type="button">▲</button>
+            <div class="initial-char" id="init-2">N</div>
+            <button class="initial-btn" data-slot="2" data-dir="-1" type="button">▼</button>
+          </div>
+        </div>
+        <button class="play-cta" id="btn-replay" type="button">PLAY AGAIN</button>
+      </div>
+    </div>
+  </div>
+
+  <script>window.PINBALL_XR={"title":"SIGNAL","scoreSelector":"#hud-score","ballSelector":"#hud-ball-count","keys":{"left":"ShiftLeft","right":"ShiftRight","launch":"Space","nudge":"KeyW"},"views":[{"label":"Arcade stance","eye":[0,10,13.5],"scale":16},{"label":"Close-up","eye":[0,14.8,14.4],"scale":17},{"label":"Wide city","eye":[0,16.4,24.2],"scale":18},{"label":"Overhead","eye":[0,24,10],"scale":19},{"label":"Giant table","eye":[0,9,12],"scale":5,"hudZ":-0.6,"hudY":0.22}]};</script>
+<script type="module" src="../../xr/pinball-xr.js"></script>
+<script type="module" src="dist/bundle.js"></script>
+</body>
+</html>

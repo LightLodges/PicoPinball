@@ -1,0 +1,162 @@
+# Evo's Arcade
+
+A dayglow, blacklit googie arcade and social lounge built on the **Immersive Web SDK (IWSDK) 1.2.0**.
+One build runs in a desktop browser, on phones and tablets, and in VR (Pico, Quest) over WebXR.
+
+- **Pinball row (left wall):** Evoland Odyssey, SIGNAL, Lodger Pinball (all playable), Design Elements (coming soon, shown as a whitewood prototype), one open bay.
+- **Upright row (right wall):** Califa, Leader Legacy, Town Life + Dance Battle, Spectral (all coming soon), one open bay.
+- **Lounge:** Orbit Lounge ring sofa under a boomerang canopy with an atomic sculpture, starlight booths, snack bar with stools, a jukebox that plays the tables' soundtracks, a slow colour-drifting dance floor, and the neon *Evo's Arcade* sign.
+
+## Run it
+
+```bash
+npm install
+npm run dev        # IWSDK managed dev session with the IWER headset emulator
+npm run build      # static site in dist/
+npx vite preview   # serve dist/ over HTTPS locally
+```
+
+Controls: **WASD / arrows** walk, **drag** to look, **Q / R** turn, **click** a machine or press **E** when standing at one.
+On a phone: left stick walks, drag looks, tap a machine. In VR: teleport + snap turn by default, point and pull the trigger on a machine.
+
+URL options: `?room=<name>` joins a named room (share it with friends for a private hangout), `?transport=local` tests multiplayer between tabs in one browser, `?debug` exposes `window.__arcade`.
+
+## Add or change a game
+
+Everything about the machines lives in **`public/games.json`**; no code changes needed.
+
+```json
+{ "id": "califa", "bay": "R1", "kind": "upright", "status": "live",
+  "title": "Califa", "subtitle": "Build Your Town Life",
+  "url": "https://evo.ist/califa/play/index.html",
+  "art": { "marquee": "art/califa/marquee.jpg", "screen": "art/califa/screen.jpg" },
+  "colors": { "cabinet": "#2b0f2e", "trim": "#f2b544", "glow": "#ff6f91", "accent": "#ffb347" } }
+```
+
+- `bay`: `L1`-`L5` pinball row, `R1`-`R5` upright row. More bays continue down each wall (`L6`, `R6`...).
+- `status`: `live` (plays), `coming-soon` (info card), `open` (glowing wireframe placeholder).
+- Pinball art: `backglass`, `playfield`, `side`, optional `topper`. Upright art: `marquee`, `screen`.
+- A local table goes in `public/tables/<id>/` with `url: "tables/<id>/index.html"`.
+
+## How play works
+
+Tables open full-screen in an overlay with a **Back to Arcade** button. They are the original Pillowfort three.js pages, with three.js 0.186.1 and Rapier 0.21.0 stored locally in `public/vendor/` instead of loaded from a CDN.
+In VR, choosing a live table leaves the arcade's headset session and opens the table; press **Enter VR** on the table to play it in the headset.
+
+## VR pinball (all three tables)
+
+`public/xr/pinball-xr.js` is one shared VR layer that loads beside each table's own bundle. It does not change the game code:
+it captures the table's renderer, runs the table's frame loop inside the WebXR session, renders without bloom in the headset,
+and turns controller and hand input into the controls each table already reads. Each table's settings are a
+`window.PINBALL_XR` block in `public/tables/<id>/index.html`.
+
+**Views** (B / Y, or a left middle-finger pinch, to switch; each switch fades through black):
+
+| Evoland Odyssey | SIGNAL | Lodger Pinball |
+|---|---|---|
+| Arcade stance (real size) | Arcade stance (real size) | Arcade stance (real size) |
+| Full table | Close-up | Full table |
+| Giant table | Wide city | Low tilt |
+| Overhead | Overhead | Overhead |
+| | Giant table | Giant table |
+
+Views come from each table's own Pillowfort camera presets, held still in VR: no ball-follow camera and no camera shake in the headset.
+
+**Controls**
+
+| | Controllers | Hand tracking |
+|---|---|---|
+| Flippers | Left / right trigger or grip (with a haptic tick) | Left / right thumb-index pinch |
+| Start, launch | A or X, or pull the right stick back and release | Right thumb-middle pinch, release to launch |
+| Change view | B or Y | Left thumb-middle pinch |
+| Nudge | Click a stick, or a quick shove (Lodger: shove left / right for side nudges) | A quick shove of either hand |
+| Height | Left stick up / down in 5 cm steps | |
+
+A floating panel shows the score, the ball, the current view and these controls. Hand and controller poses are read on the device only, to drive input.
+
+Tested in the IWER headset emulator (Quest 3 profile): all three tables enter VR, start, launch, flip, score and switch views.
+**Not yet tested on a Pico or Quest headset**; frame rate and the giant-scale views need a real device check.
+
+## Multiplayer presence
+
+The visitor picks **Hang out with others** or **Solo** on the first screen. Nothing is shared in Solo.
+
+| Shared with others in the room | Never shared |
+|---|---|
+| Chosen name and colour | Voice, camera, text chat |
+| Head (and hand, in VR) position at 12 Hz | Any persistent ID (fresh throwaway identity each visit) |
+| Which arcade game they're playing | Anything stored on a server |
+| Preset emotes 👋 ⭐ 🎉 ❤️ 😂 👏 | |
+
+- Transport: [Trystero](https://github.com/dmotz/trystero) 0.27, serverless WebRTC. Public Nostr relays only introduce peers; data then flows peer-to-peer and end-to-end encrypted. As with any peer-to-peer app, people in a room can see each other's IP address. The first screen says so.
+- Safety tools: personal space bubble (on by default), hide or block a person, hide everyone, leave room. Incoming data is validated: names cleaned and capped at 18 characters with links stripped, colours and game status checked against allowlists, positions clamped to the room, emotes rate-limited.
+- Rooms cap at 24 people, and up to 16 avatars are drawn (the nearest ones).
+- `src/net/presence.ts` defines a `PresenceTransport` interface, so a VIVERSE presence or Colyseus adapter can replace Trystero without touching the rest.
+
+## Repo, builds and test links
+
+- `main` is the branch the Pico submission is managed from.
+- `.github/workflows/deploy.yml` typechecks, builds and publishes `dist/` to GitHub Pages on every push to `main`.
+  One-time setup: **Settings > Pages > Build and deployment > Source: GitHub Actions**. The test link is then
+  `https://lightlodges.github.io/picopinball/` (WebXR needs HTTPS, which Pages provides).
+- `npm run build:preview` makes the solo, flat-screen review build used for Claude artifact previews (no tables, no multiplayer).
+- `tables-src/` keeps each table's original Pillowfort TypeScript.
+
+## Deploy targets
+
+- **Open web / any static host:** upload `dist/` over HTTPS (WebXR needs a secure context).
+- **VIVERSE:** upload the `dist/` folder as a zip. It totals about 111 MB, mostly Lodger's textures, so check the current VIVERSE upload limit first.
+- **Arrival.space:** link the hosted URL. A GLB export of the room (as done for the XR Guild Hall) is a later step; strip iridescence-style extensions before exporting for PlayCanvas/WebGPU.
+- **Pico store / competition:** host `dist/`, then package as a PWA/TWA (IWSDK `iwsdk-pwa-packaging` skill) or follow Pico's WebXR app submission steps.
+- **AltspaceVR** shut down in March 2023, so it's not a target.
+
+## Performance
+
+Everything is procedural (canvas textures, code-built geometry) and static meshes are merged by material at load:
+1,148 meshes become about 300 objects, and a typical view is **55-85 draw calls and ~110k triangles**. There are no real-time shadows and no post-processing. Neon glow is faked with additive halos, and reflections come from an environment map of the room baked once at load.
+Not yet measured on a Pico or Quest headset: do that before submission.
+
+## Comfort, accessibility and ethics checklist (XR Guild)
+
+- [x] Teleport + snap turn by default in VR. Slide is available through IWSDK locomotion with a comfort vignette in the headset.
+- [x] No forced camera motion. All light animation is slow: chase lights 5-6 Hz on small bulbs only, colour drifts over ~1.5 s, blink text at 0.6 Hz. No full-field flashing.
+- [x] Comfort rating: **Comfortable**.
+- [x] Pointer / click / tap fallback on every machine, plus a walk-up prompt and the E key.
+- [x] Everything is reachable standing; machines have floor stand points.
+- [x] Visible affordances: hover label above each machine, lit start buttons, glowing floor pools.
+- [x] Mics never requested; no gaze, hand-joint or camera data shared.
+- [x] Multiplayer is opt-in with plain-language disclosure; name, colour and mode are kept on the device only.
+- [x] Runs from a URL over HTTPS; open formats (glTF-ready, JPG/PNG, MP3).
+- [ ] Gaze-and-pinch input path (IWSDK 1.x): not wired yet.
+- [ ] Headset test on Pico and Quest at target refresh rate.
+
+## Placeholders and open items
+
+- **Coming-soon art is typographic placeholder art I generated**, not approved artwork: marquees, side art and screens for Califa, Leader Legacy, Town Life + Dance Battle, Spectral and Design Elements. The Califa marquee is *not* the approved lowrider chrome script logo; drop the real files into `public/art/<id>/` and reference them in `games.json`.
+- **Spectral** is shown as an upright video-game cabinet because its format wasn't specified.
+- **Design Elements** is shown as a whitewood (prototype) pinball machine.
+- The **playfield toys** (bumpers, ramps, flippers) on the cabinets are a generic decorative layout, not each table's real layout. Lodger's cabinet playfield is its wood texture with the hand-drawn map art as an inlay.
+- **Snack bar menu** items are decorative set dressing.
+- Lodger's cabinet uses only the title "Lodger Pinball" while the estate conversation is pending.
+- The tables still load Google's Pillowfort storage script (and Evoland's touch-gamepad script) from gstatic.com, so they need a connection for those features.
+- Some networks block direct peer-to-peer connections; adding a TURN server (Trystero `turnConfig`) will be needed for reliable public multiplayer.
+- Blocks last for the current visit only (identities are throwaway by design).
+- Meta's `metavr` CLI was removed from the scaffold because it collects usage data and is Quest-only; re-add with `npm i -D @meta-quest/metavr` if wanted.
+
+## Project map
+
+```
+public/games.json          machine list (bays, status, art, colours)
+public/tables/<id>/        the playable Pillowfort tables (CDN imports rewritten to /vendor)
+public/vendor/             three.js 0.186.1 + Rapier 0.21.0 (MIT / Apache-2.0)
+public/art/<id>/           cabinet art cut from each table's own textures
+src/index.ts               world creation, arcade build, systems, UI, presence wiring
+src/arcade/room.ts         room shell, lounge, sign, jukebox, snack bar, booths, colliders, lights
+src/arcade/pinball.ts      procedural pinball machine (open bay = hologram)
+src/arcade/upright.ts      procedural upright cabinet (open bay = hologram)
+src/arcade/textures.ts     canvas textures: carpet, murals, marquees, DMD, nameplates
+src/arcade/kit.ts          shared materials, neon tubes, static batcher
+src/systems/*.ts           attract mode + play, flat look controls, presence avatars
+src/net/presence.ts        presence transports + validation
+src/ui/overlay.ts          splash/consent, HUD, game overlay, people & safety panel, joystick
+```

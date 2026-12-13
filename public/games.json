@@ -1,0 +1,171 @@
+{
+  "_readme": "Evo's Arcade machine list. Each entry fills one bay. bay: L1-L5 = pinball row (left wall), R1-R5 = upright row (right wall). status: live | coming-soon | open. kind: pinball | upright. To add a game: set status to live, url to its folder under public/tables or any https URL, and add art under public/art/<id>/ (backglass.jpg, playfield.jpg, side.jpg). Colors are hex.",
+  "machines": [
+    {
+      "id": "evoland",
+      "bay": "L1",
+      "kind": "pinball",
+      "status": "live",
+      "title": "Evoland Odyssey",
+      "subtitle": "Theme Park Pinball",
+      "url": "tables/evoland/index.html",
+      "art": {
+        "backglass": "art/evoland/backglass.jpg",
+        "playfield": "art/evoland/playfield.jpg",
+        "side": "art/evoland/side.jpg"
+      },
+      "colors": {
+        "cabinet": "#1b6dc4",
+        "trim": "#f6c344",
+        "glow": "#3ff0ff",
+        "accent": "#ff5ea8"
+      },
+      "music": "tables/evoland/assets/audio/evoland_theme.mp3"
+    },
+    {
+      "id": "signal",
+      "bay": "L2",
+      "kind": "pinball",
+      "status": "live",
+      "title": "SIGNAL",
+      "subtitle": "Crimson Crew Pinball",
+      "url": "tables/signal/index.html",
+      "art": {
+        "backglass": "art/signal/backglass.jpg",
+        "playfield": "art/signal/playfield.jpg",
+        "side": "art/signal/side.jpg"
+      },
+      "colors": {
+        "cabinet": "#5a1418",
+        "trim": "#f4c95d",
+        "glow": "#ff3b4e",
+        "accent": "#3ef2a8"
+      },
+      "music": "tables/signal/assets/audio/bgm_crimson_signal.mp3"
+    },
+    {
+      "id": "lodger",
+      "bay": "L3",
+      "kind": "pinball",
+      "status": "live",
+      "title": "Lodger Pinball",
+      "subtitle": "A Four-Flipper Mystery",
+      "url": "tables/lodger/index.html",
+      "art": {
+        "backglass": "art/lodger/backglass.jpg",
+        "playfield": "art/lodger/playfield.jpg",
+        "side": "art/lodger/side.jpg",
+        "topper": "art/lodger/topper.jpg",
+        "inlay": "art/lodger/map.jpg"
+      },
+      "colors": {
+        "cabinet": "#2a1610",
+        "trim": "#c9a45c",
+        "glow": "#9b7bff",
+        "accent": "#d63a3a"
+      },
+      "music": "tables/lodger/assets/audio/bgm_dreamy_jukebox.mp3"
+    },
+    {
+      "id": "design-elements",
+      "bay": "L4",
+      "kind": "pinball",
+      "status": "coming-soon",
+      "title": "Design Elements",
+      "subtitle": "Pinball",
+      "colors": {
+        "cabinet": "#141414",
+        "trim": "#e8e8e8",
+        "glow": "#c6ff3d",
+        "accent": "#ff7a1a"
+      }
+    },
+    {
+      "id": "open-pinball",
+      "bay": "L5",
+      "kind": "pinball",
+      "status": "open",
+      "title": "Your Table Here",
+      "subtitle": "Open bay",
+      "colors": {
+        "cabinet": "#22113a",
+        "trim": "#9aa3b5",
+        "glow": "#ff4fd8",
+        "accent": "#3ff0ff"
+      }
+    },
+    {
+      "id": "califa",
+      "bay": "R1",
+      "kind": "upright",
+      "status": "coming-soon",
+      "title": "Califa",
+      "subtitle": "Build Your Town Life",
+      "url": "https://evo.ist/califa/play/index.html",
+      "colors": {
+        "cabinet": "#2b0f2e",
+        "trim": "#f2b544",
+        "glow": "#ff6f91",
+        "accent": "#ffb347"
+      },
+      "page": "https://evo.ist/califa"
+    },
+    {
+      "id": "leader-legacy",
+      "bay": "R2",
+      "kind": "upright",
+      "status": "coming-soon",
+      "title": "Leader Legacy",
+      "subtitle": "Strategy for 1-6 Players",
+      "url": "https://www.viverse.com/L8yTZ9j",
+      "colors": {
+        "cabinet": "#0f3a2c",
+        "trim": "#c9a227",
+        "glow": "#7dffb0",
+        "accent": "#e8e2c8"
+      }
+    },
+    {
+      "id": "town-life",
+      "bay": "R3",
+      "kind": "upright",
+      "status": "coming-soon",
+      "title": "Town Life",
+      "subtitle": "+ Dance Battle",
+      "colors": {
+        "cabinet": "#10204a",
+        "trim": "#ffd23f",
+        "glow": "#3ff0ff",
+        "accent": "#ff4fd8"
+      }
+    },
+    {
+      "id": "spectral",
+      "bay": "R4",
+      "kind": "upright",
+      "status": "coming-soon",
+      "title": "Spectral",
+      "subtitle": "Coming Soon",
+      "colors": {
+        "cabinet": "#160c2c",
+        "trim": "#bfc8ff",
+        "glow": "#b28cff",
+        "accent": "#7df9ff"
+      }
+    },
+    {
+      "id": "open-upright",
+      "bay": "R5",
+      "kind": "upright",
+      "status": "open",
+      "title": "Insert Game",
+      "subtitle": "Open bay",
+      "colors": {
+        "cabinet": "#22113a",
+        "trim": "#9aa3b5",
+        "glow": "#c6ff3d",
+        "accent": "#ff4fd8"
+      }
+    }
+  ]
+}
