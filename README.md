@@ -98,7 +98,7 @@ The visitor picks **Hang out with others** or **Solo** on the first screen. Noth
 - `main` is the branch the Pico submission is managed from.
 - `.github/workflows/deploy.yml` typechecks, builds and publishes `dist/` to GitHub Pages on every push to `main`.
   One-time setup: **Settings > Pages > Build and deployment > Source: GitHub Actions**. The test link is then
-  `https://lightlodges.github.io/picopinball/` (WebXR needs HTTPS, which Pages provides).
+  `https://lightlodges.github.io/PicoPinball/` (WebXR needs HTTPS, which Pages provides).
 - `npm run build:preview` makes the solo, flat-screen review build used for Claude artifact previews (no tables, no multiplayer).
 - `tables-src/` keeps each table's original Pillowfort TypeScript.
 
