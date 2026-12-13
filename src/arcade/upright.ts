@@ -23,7 +23,7 @@ import {
   Vector3,
 } from '@iwsdk/core';
 import type { MachineDef, MachineRuntime } from './machine-types.js';
-import { add, glowPlane, MAT, neonTube, paint, v } from './kit.js';
+import { add, glow, glowPlane, MAT, neonTube, paint, v } from './kit.js';
 import {
   artTexture,
   coinDoorTexture,
@@ -307,7 +307,8 @@ function makeScreen(def: MachineDef) {
     glowText(ctx, def.title, 160, 92 + Math.sin(t * 1.2) * 4, { font: fam, size, color: '#fff', glow: col.glow, glowBlur: 14, italic: def.style === 'califa' });
     if (def.subtitle) glowText(ctx, def.subtitle.toUpperCase(), 160, 140, { font: FONTS.tech, size: 18, color: col.trim });
     const blinkOn = Math.floor(t * 1.2) % 2 === 0; // 0.6 Hz: gentle, far under strobe range
-    const msg = def.status === 'open' ? 'BAY OPEN' : 'COMING SOON';
+    const msg = def.status === 'open' ? 'BAY OPEN' : def.status === 'live' ? 'PRESS START' : 'COMING SOON';
+    if (def.status === 'live') glowText(ctx, 'FREE PLAY', 160, 170, { font: FONTS.tech, size: 16, color: DAYGLOW.lime });
     if (blinkOn) glowText(ctx, msg, 160, 200, { font: FONTS.sign, size: 26, color: DAYGLOW.yellow, glow: col.accent, glowBlur: 10 });
     glowText(ctx, "EVO'S ARCADE", 160, 238, { font: FONTS.tech, size: 12, color: '#bbb' });
     ctx.drawImage(sl, 0, 0);
@@ -393,8 +394,9 @@ export function buildUpright(def: MachineDef): MachineRuntime {
     add(cp, new CylinderGeometry(0.014, 0.014, 0.012, 16), paint(btnCols[i], 0.2, 0.05), [bx, 0.008, bz]);
     add(cp, new CylinderGeometry(0.018, 0.018, 0.003, 16), MAT.blackPlastic, [bx, 0.002, bz]);
   }
-  add(cp, new CylinderGeometry(0.009, 0.009, 0.01, 12), paint('#ffffff', 0.2), [0.2, 0.006, -0.06]);
-  add(cp, new CylinderGeometry(0.009, 0.009, 0.01, 12), paint('#ffffff', 0.2), [0.24, 0.006, -0.06]);
+  const startMat = def.status === 'live' ? glow('#fff07a', 1.4) : paint('#ffffff', 0.2);
+  add(cp, new CylinderGeometry(0.009, 0.009, 0.01, 12), startMat, [0.2, 0.006, -0.06]);
+  add(cp, new CylinderGeometry(0.009, 0.009, 0.01, 12), startMat, [0.24, 0.006, -0.06]);
   add(root, new BoxGeometry(WD - 0.01, 0.04, 0.012), MAT.blackGloss, [0, 0.82, 0.432]);
 
   // coin door + kick plate

@@ -292,6 +292,19 @@ export class ArcadeUI {
     const back = el('button', { class: 'ea-btn', type: 'button' }, '◀ Back to Arcade');
     back.onclick = () => this.closeGame(true);
     bar.append(back, el('b', {}, escapeHtml(def.title)));
+    // Games hosted on another site (e.g. evo.ist) may refuse to be shown inside the arcade:
+    // always offer a plain link that opens the game on its own page.
+    let external = false;
+    try {
+      external = new URL(def.url, location.href).origin !== location.origin;
+    } catch {
+      external = false;
+    }
+    if (external) {
+      const tab = el('a', { class: 'ea-btn cyan', href: def.url, target: '_blank', rel: 'noopener', style: 'margin-left:auto;text-decoration:none' }, 'Open in its own tab ↗');
+      const note = el('span', { style: 'font-size:12px;color:#c9bfff' }, 'Blank screen? Open it in its own tab.');
+      bar.append(note, tab);
+    }
     const frame = el('iframe', { src: def.url, title: def.title, allow: 'autoplay; fullscreen; gamepad; screen-wake-lock; xr-spatial-tracking', allowfullscreen: 'true' });
     g.append(bar, frame);
     document.body.appendChild(g);

@@ -4,7 +4,7 @@ A dayglow, blacklit googie arcade and social lounge built on the **Immersive Web
 One build runs in a desktop browser, on phones and tablets, and in VR (Pico, Quest) over WebXR.
 
 - **Pinball row (left wall):** Evoland Odyssey, SIGNAL, Lodger Pinball (all playable), Design Elements (coming soon, shown as a whitewood prototype), one open bay.
-- **Upright row (right wall):** Califa, Leader Legacy, Town Life + Dance Battle, Spectral (all coming soon), one open bay.
+- **Upright row (right wall):** Califa (playable: loads the latest build from evo.ist), Leader Legacy, Town Life + Dance Battle, Spectral (coming soon), one open bay.
 - **Lounge:** Orbit Lounge ring sofa under a boomerang canopy with an atomic sculpture, starlight booths, snack bar with stools, a jukebox that plays the tables' soundtracks, a slow colour-drifting dance floor, and the neon *Evo's Arcade* sign.
 
 ## Run it
@@ -37,6 +37,9 @@ Everything about the machines lives in **`public/games.json`**; no code changes 
 - `status`: `live` (plays), `coming-soon` (info card), `open` (glowing wireframe placeholder).
 - Pinball art: `backglass`, `playfield`, `side`, optional `topper`. Upright art: `marquee`, `screen`.
 - A local table goes in `public/tables/<id>/` with `url: "tables/<id>/index.html"`.
+- A game hosted elsewhere (like Califa on evo.ist) can use its full `https://` URL. It opens in the same overlay, with an
+  **Open in its own tab** button in case that site refuses to be shown inside another page. For VR inside the overlay,
+  the game's own site must allow it (the overlay already grants `xr-spatial-tracking`).
 
 ## How play works
 
