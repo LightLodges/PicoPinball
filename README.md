@@ -112,6 +112,13 @@ table format, the `.vpz` pack (JSON + glTF + the VBScript). The arcade is set up
 from the web table's own layout, art and sounds by `tables-src/evoland/vpx/build_vpz.py`, with the rules in
 `tables-src/evoland/vpx/script.vbs`. Details, controls and what isn't ported yet: `tables-src/evoland/vpx/README.md`.
 
+## Lodger Pinball for Visual Pinball X 10.9
+
+`public/vpx-tables/Lodger.vpz` is Lodger Pinball as a Visual Pinball X 10.9 table, generated from the web table's own
+layout, art and sounds by `tables-src/lodger/vpx/build_vpz.py`, with the rules in `tables-src/lodger/vpx/script.vbs`.
+Details, controls and what isn't ported yet: `tables-src/lodger/vpx/README.md`. Keep it to private testing until the
+estate question for Lodger is settled, the same as the web table.
+
 ## How play works
 
 Tables open full-screen in an overlay with a **Back to Arcade** button. They are the original Pillowfort three.js pages, with three.js 0.186.1 and Rapier 0.21.0 stored locally in `public/vendor/` instead of loaded from a CDN.
