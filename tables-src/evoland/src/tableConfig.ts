@@ -313,7 +313,7 @@ export function createCoasterRamps(): CoasterRampDef[] {
   return [
     {
       id: 'wing',
-      name: 'Sky-Wing Odyssey',
+      name: 'Sky-Wing Coaster',
       subtitle: 'WING COASTER',
       entryX: -5.25,
       entryZ: -1.6,

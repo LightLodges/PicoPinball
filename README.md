@@ -3,7 +3,7 @@
 A dayglow, blacklit googie arcade and social lounge built on the **Immersive Web SDK (IWSDK) 1.2.0**.
 One build runs in a desktop browser, on phones and tablets, and in VR (Pico, Quest) over WebXR.
 
-- **Pinball row (left wall):** Evoland Odyssey, SIGNAL, Lodger Pinball (all playable), Design Elements (coming soon, shown as a whitewood prototype), one open bay.
+- **Pinball row (left wall):** Evoland, SIGNAL, Lodger Pinball (all playable), Design Elements (coming soon, shown as a whitewood prototype), one open bay.
 - **Upright row (right wall):** Califa (playable: loads the latest build from evo.ist), Leader Legacy, Town Life + Dance Battle, Spectral (coming soon), one open bay.
 - **Lounge:** Orbit Lounge ring sofa under a boomerang canopy with an atomic sculpture, starlight booths, snack bar with stools, a jukebox that plays the tables' soundtracks, a slow colour-drifting dance floor, and the neon *Evo's Arcade* sign.
 
@@ -106,6 +106,12 @@ table format, the `.vpz` pack (JSON + glTF + the VBScript). The arcade is set up
 - Licensing: the VPX team has moved most of VPX to GPLv3+, but files without a GPLv3+ header remain under the old
   MAME-style licence (no commercial use). Check this before bundling the VPX player inside a paid app.
 
+## Evoland for Visual Pinball X 10.9
+
+`public/vpx-tables/Evoland.vpz` is Evoland as a Visual Pinball X 10.9 table (the `.vpz` pack format). It's generated
+from the web table's own layout, art and sounds by `tables-src/evoland/vpx/build_vpz.py`, with the rules in
+`tables-src/evoland/vpx/script.vbs`. Details, controls and what isn't ported yet: `tables-src/evoland/vpx/README.md`.
+
 ## How play works
 
 Tables open full-screen in an overlay with a **Back to Arcade** button. They are the original Pillowfort three.js pages, with three.js 0.186.1 and Rapier 0.21.0 stored locally in `public/vendor/` instead of loaded from a CDN.
@@ -120,7 +126,7 @@ and turns controller and hand input into the controls each table already reads. 
 
 **Views** (B / Y, or a left middle-finger pinch, to switch; each switch fades through black):
 
-| Evoland Odyssey | SIGNAL | Lodger Pinball |
+| Evoland | SIGNAL | Lodger Pinball |
 |---|---|---|
 | Arcade stance (real size) | Arcade stance (real size) | Arcade stance (real size) |
 | Full table | Close-up | Full table |

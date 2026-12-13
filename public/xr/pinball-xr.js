@@ -1,5 +1,5 @@
 /**
- * Pinball XR layer for Evo's Arcade tables (Evoland Odyssey, SIGNAL, Lodger Pinball).
+ * Pinball XR layer for Evo's Arcade tables (Evoland, SIGNAL, Lodger Pinball).
  *
  * Loaded beside a table's own bundle; it does not change the table's game code:
  *  - captures the table's renderer / scene / camera from its EffectComposer

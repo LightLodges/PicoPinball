@@ -473,7 +473,7 @@ export class PinballScene {
     const isWelcomeBeat = this.introActive && this.introElapsed >= this.introFlightDuration;
     const steps = [
       {
-        title: 'EVOLAND ODYSSEY PARK',
+        title: 'EVOLAND PARK',
         subtitle: 'A sunlit 3D theme park pinball adventure — 4 flippers, 18 rides, and 2 epic Multiball modes!',
         accentColor: '#5eead4',
       },

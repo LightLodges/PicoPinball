@@ -12,6 +12,6 @@ If you rebuild a table from this source, keep its import map pointing at `../../
 
 | id | Table | Pillowfort title link |
 |---|---|---|
-| evoland | Evoland Odyssey | (from Pillowfort) |
+| evoland | Evoland | (from Pillowfort) |
 | signal | SIGNAL | (from Pillowfort) |
 | lodger | Lodger Pinball | labs.google.com/pillowfort/title/62596d8d-b405-4971-a0a8-d11e4e84e324 |
