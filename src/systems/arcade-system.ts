@@ -14,7 +14,8 @@ import {
   Vector3,
   VisibilityState,
 } from '@iwsdk/core';
-import { ArcadeMachine, ArcadeState, Jukebox } from '../arcade-components.js';
+import { ArcadeMachine, ArcadeState, Jukebox, WorldPortal } from '../arcade-components.js';
+import type { PortalRuntime } from '../arcade/portals.js';
 import type { MachineRuntime } from '../arcade/machine-types.js';
 import { DAYGLOW, FONTS, glowText, makeCanvas, roundRect, toTexture } from '../arcade/textures.js';
 import { arcade } from '../ctx.js';
@@ -34,6 +35,8 @@ export class ArcadeSystem extends createSystem({
   hovered: { required: [ArcadeMachine, Hovered] },
   pressed: { required: [ArcadeMachine, Pressed] },
   jukeboxPressed: { required: [Jukebox, Pressed] },
+  portalHovered: { required: [WorldPortal, Hovered] },
+  portalPressed: { required: [WorldPortal, Pressed] },
   state: { required: [ArcadeState] },
 }) {
   private label!: Mesh;
@@ -44,6 +47,7 @@ export class ArcadeSystem extends createSystem({
   private tmp2 = new Vector3();
   private playerPos = new Vector3();
   private hoveredSet = new Set<number>();
+  private portalHover = new Set<number>();
   private audio: PositionalAudio | null = null;
   private track = -1;
   private infoUntil = 0;
@@ -68,6 +72,12 @@ export class ArcadeSystem extends createSystem({
       }),
       this.queries.pressed.subscribe('disqualify', (e) => {
         if (!inXR() && arcade.dragDistance < 8) this.activate(e.getValue(ArcadeMachine, 'index') as number);
+      }),
+      this.queries.portalPressed.subscribe('qualify', (e) => {
+        if (inXR()) this.visitWorld(e.getValue(WorldPortal, 'index') as number);
+      }),
+      this.queries.portalPressed.subscribe('disqualify', (e) => {
+        if (!inXR() && arcade.dragDistance < 8) this.visitWorld(e.getValue(WorldPortal, 'index') as number);
       }),
       this.queries.jukeboxPressed.subscribe('qualify', () => {
         if (inXR()) this.nextTrack();
@@ -105,6 +115,19 @@ export class ArcadeSystem extends createSystem({
       this.infoUntil = performance.now() + 3500;
     } else {
       arcadeHooks.ui?.showInfo(def);
+    }
+  }
+
+  /** A world door: confirm on the flat page, then the world opens in a new tab. */
+  visitWorld(index: number) {
+    const p = arcade.portals.find((x) => x.def.index === index);
+    if (!p || arcadeHooks.ui?.gameOpen) return;
+    // A headset session can't hand over to another site directly: leave VR first, then confirm.
+    if (this.world.visibilityState.peek() !== VisibilityState.NonImmersive && this.world.session) {
+      this.world.exitXR();
+      window.setTimeout(() => arcadeHooks.ui?.showWorld(p.def), 350);
+    } else {
+      arcadeHooks.ui?.showWorld(p.def);
     }
   }
 
@@ -189,10 +212,41 @@ export class ArcadeSystem extends createSystem({
       }
     }
 
+    // world doors: animate, and let a nearer door win the walk-up prompt
+    this.portalHover.clear();
+    for (const e of this.queries.portalHovered.entities) this.portalHover.add(e.getValue(WorldPortal, 'index') as number);
+    let nearDoor: PortalRuntime | null = null;
+    for (const p of arcade.portals) {
+      p.update(time, this.portalHover.has(p.def.index));
+      const sp = this.tmp.copy(p.standPoint);
+      p.root.localToWorld(sp);
+      sp.y = this.playerPos.y;
+      const ds = sp.distanceTo(this.playerPos);
+      if (ds < nearestD) {
+        nearestD = ds;
+        nearDoor = p;
+        nearest = null;
+      }
+    }
+    arcade.brand?.(time);
+    const hoverDoor = this.portalHover.size ? arcade.portals.find((p) => this.portalHover.has(p.def.index)) ?? null : null;
+
     // hover label (or walk-up label) above the machine, facing the viewer
     const now = performance.now();
-    const target = this.hoveredSet.size ? arcade.machines[[...this.hoveredSet][0]] : nearest;
-    if (target && !arcade.playing) {
+    const door = this.hoveredSet.size ? null : hoverDoor ?? nearDoor;
+    if (door && !arcade.playing) {
+      const text = `↗  VISIT  ${door.def.title.toUpperCase()}`;
+      if (text !== this.labelFor) this.drawLabel(text, door.def.colors.glow);
+      const p = this.tmp.copy(door.promptAnchor);
+      door.root.localToWorld(p);
+      this.label.position.copy(p);
+      this.label.lookAt(head);
+      this.label.visible = true;
+    }
+    const target = door ? null : this.hoveredSet.size ? arcade.machines[[...this.hoveredSet][0]] : nearest;
+    if (door && !arcade.playing) {
+      // label handled above
+    } else if (target && !arcade.playing) {
       const def = target.def;
       let text = def.status === 'live' ? `▶  PLAY  ${def.title.toUpperCase()}` : def.status === 'coming-soon' ? `${def.title.toUpperCase()}  ·  COMING SOON` : 'BAY OPEN';
       if (now < this.infoUntil) text = this.infoText;
@@ -209,7 +263,10 @@ export class ArcadeSystem extends createSystem({
     // flat-screen walk-up prompt
     const ui = arcadeHooks.ui;
     if (ui && this.world.visibilityState.peek() === VisibilityState.NonImmersive) {
-      if (nearest && !ui.gameOpen) {
+      if (nearDoor && !ui.gameOpen) {
+        const idx = nearDoor.def.index;
+        ui.setPrompt(`↗ Visit ${nearDoor.def.title}${arcade.touch ? '' : '  [E]'}`, () => this.visitWorld(idx));
+      } else if (nearest && !ui.gameOpen) {
         const def = nearest.def;
         const idx = def.index;
         const verb = def.status === 'live' ? `▶ Play ${def.title}` : def.status === 'coming-soon' ? `${def.title}: coming soon` : 'Open bay';

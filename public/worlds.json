@@ -1,0 +1,27 @@
+{
+  "_doc": "Doors to Evo's WebXR worlds. Slots F1-F4 are on the front wall (F1/F3 left of the entrance, F2/F4 right). Each door opens its world in a new tab after a 'you are leaving' check. url must be https.",
+  "worlds": [
+    {
+      "id": "sealions",
+      "slot": "F1",
+      "title": "Sea Lions Fan Rink",
+      "subtitle": "PWHL Watch Party",
+      "host": "Arrival.Space",
+      "url": "https://arrival.space/sealions",
+      "preview": "art/worlds/sealions.jpg",
+      "card": "art/worlds/sealions-card.jpg",
+      "colors": { "glow": "#22f3ff", "accent": "#ffb020" }
+    },
+    {
+      "id": "xrguildhall",
+      "slot": "F2",
+      "title": "XR Guild Hall",
+      "subtitle": "VR Library, Gardens & Events",
+      "host": "Arrival.Space",
+      "url": "https://arrival.space/xrguildhall",
+      "preview": "art/worlds/xrguildhall.jpg",
+      "card": "art/worlds/xrguildhall-card.jpg",
+      "colors": { "glow": "#ff2fa8", "accent": "#f6c344" }
+    }
+  ]
+}

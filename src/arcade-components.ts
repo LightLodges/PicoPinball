@@ -12,6 +12,16 @@ export const ArcadeMachine = createComponent(
   'A cabinet in a bay of Evo\'s Arcade',
 );
 
+/** A door to another WebXR world (public/worlds.json). */
+export const WorldPortal = createComponent(
+  'WorldPortal',
+  {
+    index: { type: Types.Int16, default: -1 },
+    worldId: { type: Types.String, default: '' },
+  },
+  'A world door on the front wall',
+);
+
 /** The jukebox: click to change track. */
 export const Jukebox = createComponent('Jukebox', {
   track: { type: Types.Int16, default: 0 },

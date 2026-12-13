@@ -264,7 +264,30 @@ function sideArtTexture(def: MachineDef, backIsLeft: boolean) {
     const s2 = fitFont(ctx, def.subtitle.toUpperCase(), FONTS.tech, width - 40, 26);
     glowText(ctx, def.subtitle.toUpperCase(), left + width / 2, bandTop + bandH + 26, { font: FONTS.tech, size: s2, color: col.trim, glow: col.accent, glowBlur: 6 });
   }
-  return toTexture(c);
+  const tex = toTexture(c);
+  // the game's own logo replaces the lettered banner once it loads (never mirrored: drawn upright in canvas space)
+  if (def.art?.logo) {
+    const logo = new Image();
+    logo.onload = () => {
+      const boxW = width + 40;
+      const boxH = S(0.42);
+      const k = Math.min(boxW / logo.width, boxH / logo.height);
+      const dw = logo.width * k;
+      const dh = logo.height * k;
+      const cy = bandTop + bandH / 2;
+      // repaint the band area from the base gradient, then the logo with a soft glow
+      ctx.save();
+      ctx.fillStyle = g;
+      ctx.fillRect(left - 30, cy - boxH / 2 - 10, width + 60, boxH + 60);
+      ctx.shadowColor = col.glow;
+      ctx.shadowBlur = 24;
+      ctx.drawImage(logo, left + width / 2 - dw / 2, cy - dh / 2, dw, dh);
+      ctx.restore();
+      tex.needsUpdate = true;
+    };
+    logo.src = def.art.logo;
+  }
+  return tex;
 }
 
 /** Attract screen canvas for a coming-soon / open cabinet. */
@@ -282,11 +305,14 @@ function makeScreen(def: MachineDef) {
   vg.addColorStop(1, 'rgba(0,0,0,0.7)');
   sctx.fillStyle = vg;
   sctx.fillRect(0, 0, 320, 256);
-  let art: HTMLImageElement | null = null;
-  if (def.art?.screen) {
-    art = new Image();
-    art.src = def.art.screen;
-  }
+  // real attract art (key art / posters): cycle through it with a slow cross-fade
+  const urls = def.art?.screens?.length ? def.art.screens : def.art?.screen ? [def.art.screen] : [];
+  const arts = urls.map((u) => {
+    const im = new Image();
+    im.src = u;
+    return im;
+  });
+  const ready = (im: HTMLImageElement) => im.complete && im.naturalWidth > 0;
   const r = rng(def.index * 13 + 5);
   const stars = Array.from({ length: 40 }, () => [r() * 320, r() * 256, r() * 2 + 0.5]);
   let last = -1;
@@ -296,12 +322,34 @@ function makeScreen(def: MachineDef) {
     last = f;
     ctx.fillStyle = shade(col.cabinet, -0.7);
     ctx.fillRect(0, 0, 320, 256);
+    const shown = arts.filter(ready);
+    if (shown.length) {
+      // 6 s per image, 1.2 s fade: gentle, no flashing
+      const per = 6;
+      const k = Math.floor(t / per) % shown.length;
+      const phase = t % per;
+      ctx.globalAlpha = 1;
+      ctx.drawImage(shown[k], 0, 0, 320, 256);
+      if (shown.length > 1 && phase > per - 1.2) {
+        ctx.globalAlpha = (phase - (per - 1.2)) / 1.2;
+        ctx.drawImage(shown[(k + 1) % shown.length], 0, 0, 320, 256);
+        ctx.globalAlpha = 1;
+      }
+      // footer band for the call to action
+      ctx.fillStyle = 'rgba(8,2,20,0.82)';
+      ctx.fillRect(0, 206, 320, 50);
+      const blink = Math.floor(t * 1.2) % 2 === 0;
+      if (def.status === 'live') glowText(ctx, 'FREE PLAY', 62, 232, { font: FONTS.tech, size: 15, color: DAYGLOW.lime });
+      if (blink) glowText(ctx, def.status === 'live' ? 'PRESS START' : 'COMING SOON', 212, 232, { font: FONTS.sign, size: 22, color: DAYGLOW.yellow, glow: col.accent, glowBlur: 10 });
+      ctx.drawImage(sl, 0, 0);
+      tex.needsUpdate = true;
+      return;
+    }
     for (const s of stars) {
       const y = (s[1] + t * 12 * s[2]) % 256;
       ctx.fillStyle = s[2] > 2 ? col.glow : '#ffffff';
       ctx.fillRect(s[0], y, s[2], s[2]);
     }
-    if (art && art.complete && art.naturalWidth) ctx.drawImage(art, 0, 0, 320, 256);
     const fam = def.style === 'legacy' || def.style === 'spectral' ? FONTS.serif : def.style === 'califa' || def.style === 'town' ? FONTS.comic : FONTS.sign;
     const size = fitFont(ctx, def.title, fam, 290, 54, '700', def.style === 'califa');
     glowText(ctx, def.title, 160, 92 + Math.sin(t * 1.2) * 4, { font: fam, size, color: '#fff', glow: col.glow, glowBlur: 14, italic: def.style === 'califa' });

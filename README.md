@@ -29,17 +29,45 @@ Everything about the machines lives in **`public/games.json`**; no code changes 
 { "id": "califa", "bay": "R1", "kind": "upright", "status": "live",
   "title": "Califa", "subtitle": "Build Your Town Life",
   "url": "https://evo.ist/califa/play/index.html",
-  "art": { "marquee": "art/califa/marquee.jpg", "screen": "art/califa/screen.jpg" },
+  "art": { "marquee": "art/califa/marquee.jpg", "screens": ["art/califa/screen-1.jpg", "art/califa/screen-2.jpg"], "logo": "art/califa/logo.png" },
   "colors": { "cabinet": "#2b0f2e", "trim": "#f2b544", "glow": "#ff6f91", "accent": "#ffb347" } }
 ```
 
 - `bay`: `L1`-`L5` pinball row, `R1`-`R5` upright row. More bays continue down each wall (`L6`, `R6`...).
 - `status`: `live` (plays), `coming-soon` (info card), `open` (glowing wireframe placeholder).
-- Pinball art: `backglass`, `playfield`, `side`, optional `topper`. Upright art: `marquee`, `screen`.
+- Pinball art: `backglass`, `playfield`, `side`, optional `topper`. Upright art: `marquee`, `screen` or `screens` (a list that cross-fades every 6 s), and `logo` (a transparent PNG used on the side panels and the bay header).
 - A local table goes in `public/tables/<id>/` with `url: "tables/<id>/index.html"`.
 - A game hosted elsewhere (like Califa on evo.ist) can use its full `https://` URL. It opens in the same overlay, with an
   **Open in its own tab** button in case that site refuses to be shown inside another page. For VR inside the overlay,
   the game's own site must allow it (the overlay already grants `xr-spatial-tracking`).
+
+## World doors (portals to other WebXR worlds)
+
+Googie arch doors on the front wall, either side of the entrance, lead to Evo's other worlds. They live in
+**`public/worlds.json`**:
+
+```json
+{ "id": "xrguildhall", "slot": "F2", "title": "XR Guild Hall", "subtitle": "VR Library, Gardens & Events",
+  "host": "Arrival.Space", "url": "https://arrival.space/xrguildhall",
+  "preview": "art/worlds/xrguildhall.jpg", "card": "art/worlds/xrguildhall-card.jpg",
+  "colors": { "glow": "#ff2fa8", "accent": "#f6c344" } }
+```
+
+- `slot`: `F1`/`F3` left of the entrance, `F2`/`F4` right. Two slots are free for the next worlds.
+- `preview` is shown through the arch (portrait, about 3:4); `card` is the wide image in the confirm dialog.
+- Walk up and press **E**, tap the on-screen prompt, or click/point at the door. A "you're leaving the arcade" card
+  shows the full address; the world opens in a **new tab** so the arcade stays open. In VR the headset session ends
+  first, then the card appears (a WebXR session can't hand over to another site).
+- Only `https://` addresses are accepted.
+- Current doors: **Sea Lions Fan Rink** (arrival.space/sealions) and **XR Guild Hall** (arrival.space/xrguildhall).
+  Their preview images are the worlds' own share images from Arrival.space.
+
+## Brand marks
+
+- **XRGuide logo** (from the xrguide project's transparent logo) on the left wall past the pinball row: a see-through
+  acrylic sign with a soft gold glow that breathes slowly (about 8 s, no flashing).
+- **Realitycraft gem** (the crystal "Reality Craft" sticker) on the right wall between the clock and the snack bar.
+- Positions and glow colours are in `src/arcade/brand.ts`.
 
 ## How play works
 
@@ -135,7 +163,8 @@ Not yet measured on a Pico or Quest headset: do that before submission.
 
 ## Placeholders and open items
 
-- **Coming-soon art is typographic placeholder art I generated**, not approved artwork: marquees, side art and screens for Califa, Leader Legacy, Town Life + Dance Battle, Spectral and Design Elements. The Califa marquee is *not* the approved lowrider chrome script logo; drop the real files into `public/art/<id>/` and reference them in `games.json`.
+- **Califa now uses Evo's real art**: the lowrider script "Califa / Build Your Town Life" logo on the marquee (over a sunset backing I made), side panels and bay header, and the Golden Hour Cruise and Make It Dance posters on the screen.
+- **Coming-soon art is typographic placeholder art I generated**, not approved artwork: marquees, side art and screens for Leader Legacy, Town Life + Dance Battle, Spectral and Design Elements. Drop the real files into `public/art/<id>/` and reference them in `games.json`.
 - **Spectral** is shown as an upright video-game cabinet because its format wasn't specified.
 - **Design Elements** is shown as a whitewood (prototype) pinball machine.
 - The **playfield toys** (bumpers, ramps, flippers) on the cabinets are a generic decorative layout, not each table's real layout. Lodger's cabinet playfield is its wood texture with the hand-drawn map art as an inlay.
@@ -150,6 +179,7 @@ Not yet measured on a Pico or Quest headset: do that before submission.
 
 ```
 public/games.json          machine list (bays, status, art, colours)
+public/worlds.json         world doors on the front wall
 public/tables/<id>/        the playable Pillowfort tables (CDN imports rewritten to /vendor)
 public/vendor/             three.js 0.186.1 + Rapier 0.21.0 (MIT / Apache-2.0)
 public/art/<id>/           cabinet art cut from each table's own textures
@@ -159,6 +189,8 @@ src/arcade/pinball.ts      procedural pinball machine (open bay = hologram)
 src/arcade/upright.ts      procedural upright cabinet (open bay = hologram)
 src/arcade/textures.ts     canvas textures: carpet, murals, marquees, DMD, nameplates
 src/arcade/kit.ts          shared materials, neon tubes, static batcher
+src/arcade/portals.ts      world doors (googie arch, swirling view, sign)
+src/arcade/brand.ts        XRGuide + Realitycraft wall logos
 src/systems/*.ts           attract mode + play, flat look controls, presence avatars
 src/net/presence.ts        presence transports + validation
 src/ui/overlay.ts          splash/consent, HUD, game overlay, people & safety panel, joystick

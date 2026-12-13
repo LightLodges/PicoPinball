@@ -11,7 +11,7 @@ export type MachineDef = {
   title: string;
   subtitle: string;
   url?: string;
-  art?: { backglass?: string; playfield?: string; side?: string; topper?: string; inlay?: string; marquee?: string; screen?: string };
+  art?: { backglass?: string; playfield?: string; side?: string; topper?: string; inlay?: string; marquee?: string; screen?: string; screens?: string[]; logo?: string };
   colors: MachineColors;
   music?: string;
   /** Typography style for placeholder art. */

@@ -13,7 +13,9 @@ import {
   World,
 } from '@iwsdk/core';
 import projectOptions from 'virtual:iwsdk-project';
-import { ArcadeMachine, ArcadeState, Jukebox } from './arcade-components.js';
+import { ArcadeMachine, ArcadeState, Jukebox, WorldPortal } from './arcade-components.js';
+import { buildBrandMarks } from './arcade/brand.js';
+import { buildPortal, normalizeWorld, slotTransform, type PortalRuntime, type WorldDef } from './arcade/portals.js';
 import { batchStatic } from './arcade/kit.js';
 import { normalizeMachine, type MachineRuntime } from './arcade/machine-types.js';
 import { buildPinball } from './arcade/pinball.js';
@@ -38,10 +40,13 @@ async function main() {
     if (feats?.locomotion && typeof feats.locomotion === 'object') feats.locomotion.useWorker = false;
     console.info('[arcade] preview: locomotion worker off', JSON.stringify(feats?.locomotion));
   }
-  const [world, , gamesJson] = await Promise.all([
+  const [world, , gamesJson, worldsJson] = await Promise.all([
     World.create(document.getElementById('scene-container') as HTMLDivElement, projectOptions),
     loadArcadeFonts(),
     fetch('games.json').then((r) => r.json()),
+    fetch('worlds.json')
+      .then((r) => (r.ok ? r.json() : { worlds: [] }))
+      .catch(() => ({ worlds: [] })),
   ]);
 
   const defs = (gamesJson.machines as unknown[]).map((m, i) => normalizeMachine(m, i));
@@ -60,10 +65,24 @@ async function main() {
     root.add(m.root);
     runtimes.push(m);
   }
+  // doors to Evo's other WebXR worlds
+  const worldDefs = ((worldsJson.worlds ?? []) as unknown[]).map((w, i) => normalizeWorld(w, i)).filter((w): w is WorldDef => !!w);
+  const portals: PortalRuntime[] = [];
+  for (const wd of worldDefs) {
+    const st = slotTransform(wd.slot);
+    if (!st) continue;
+    const p = buildPortal(wd);
+    p.root.position.set(st.x, 0, st.z);
+    p.root.rotation.y = st.rotY;
+    root.add(p.root);
+    portals.push(p);
+  }
+  arcade.brand = buildBrandMarks(root);
   const stats = batchStatic(root);
   console.info(`[arcade] meshes ${stats.before} -> ${stats.after} after static batching`);
   arcade.machines = runtimes;
   arcade.room = room;
+  arcade.portals = portals;
   arcade.root = root;
 
   const rootEntity = world.createTransformEntity(root);
@@ -74,6 +93,10 @@ async function main() {
       .createTransformEntity(m.hitTarget, me)
       .addComponent(RayInteractable)
       .addComponent(ArcadeMachine, { index: m.def.index, gameId: m.def.id, status: m.def.status });
+  }
+  for (const p of portals) {
+    const pe = world.createTransformEntity(p.root, rootEntity);
+    world.createTransformEntity(p.hitTarget, pe).addComponent(RayInteractable).addComponent(WorldPortal, { index: p.def.index, worldId: p.def.id });
   }
   const jbEntity = world.createTransformEntity(room.jukebox, rootEntity);
   world.createTransformEntity(room.jukeboxHit, jbEntity).addComponent(RayInteractable).addComponent(Jukebox);
@@ -148,6 +171,11 @@ async function main() {
     { label: 'Snack bar', pos: [2.4, -12.4], yaw: face(2.4, -12.4, 4.6, -15.4), pitch: -0.1 },
     { label: 'Front doors', pos: [0, -6], yaw: Math.PI, pitch: 0 },
   );
+  if (portals.length) stops.push({ label: 'World doors (other worlds)', pos: [0, -3.2], yaw: Math.PI, pitch: 0.05 });
+  for (const p of portals) {
+    const st = slotTransform(p.def.slot)!;
+    stops.push({ label: `Door: ${p.def.title}`, pos: [st.x, st.z - 2.6], yaw: Math.PI, pitch: 0.02 });
+  }
   ui.setTour(stops, (i) => {
     const s = stops[i];
     const p = world.player.position.clone().set(s.pos[0], 0, s.pos[1]);

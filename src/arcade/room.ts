@@ -34,6 +34,7 @@ import {
 } from '@iwsdk/core';
 import { add, glow, glowPlane, halo, lambert, MAT, neonTube, paint, v } from './kit.js';
 import {
+  artTexture,
   carpetTextures,
   ceilingTextures,
   DAYGLOW,
@@ -43,6 +44,7 @@ import {
   makeCanvas,
   marqueeTexture,
   roundRect,
+  shade,
   sparkle,
   starburst,
   tileTexture,
@@ -279,7 +281,10 @@ export function buildRoom(root: Group, machines: MachineDef[]): RoomDynamics {
   for (const def of machines) {
     const bt = bayTransform(def.bay);
     if (!bt) continue;
-    const header = new Mesh(new PlaneGeometry(1.3, 0.4), new MeshBasicMaterial({ map: marqueeTexture(def.title, def.status === 'live' ? 'PLAY NOW' : def.status === 'coming-soon' ? 'COMING SOON' : 'OPEN BAY', def.colors, def.style), toneMapped: false }));
+    const headerTex = def.art?.logo
+      ? artTexture(def.art.logo, 1024, 316, 'contain', shade(def.colors.cabinet, -0.35))
+      : marqueeTexture(def.title, def.status === 'live' ? 'PLAY NOW' : def.status === 'coming-soon' ? 'COMING SOON' : 'OPEN BAY', def.colors, def.style);
+    const header = new Mesh(new PlaneGeometry(1.3, 0.4), new MeshBasicMaterial({ map: headerTex, toneMapped: false }));
     const wallX = def.bay.startsWith('L') ? x0 + 0.05 : x1 - 0.05;
     header.position.set(wallX, 2.62, bt.pos.z);
     header.rotation.y = def.bay.startsWith('L') ? Math.PI / 2 : -Math.PI / 2;

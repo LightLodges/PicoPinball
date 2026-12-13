@@ -3,6 +3,7 @@
  * HUD, play prompt, game overlay, info cards, people & safety panel,
  * emotes and the touch joystick. In VR the world-space labels take over.
  */
+import type { WorldDef } from '../arcade/portals.js';
 import type { MachineDef } from '../arcade/machine-types.js';
 import { cleanName, EMOTES, type Emote } from '../net/presence.js';
 
@@ -339,6 +340,42 @@ export class ArcadeUI {
     wrap.addEventListener('click', (e) => e.target === wrap && close());
     document.body.appendChild(wrap);
     wrap.querySelector<HTMLButtonElement>('button')!.focus();
+  }
+
+  /** "You're leaving the arcade" check for a world door. The world opens in a new tab. */
+  showWorld(w: WorldDef) {
+    document.getElementById('ea-info')?.remove();
+    const wrap = el('div', { id: 'ea-info', class: 'ea' });
+    let host = '';
+    try {
+      host = new URL(w.url).hostname;
+    } catch {
+      host = '';
+    }
+    const card = w.card ? `<img src="${escapeHtml(w.card)}" alt="" style="width:100%;border-radius:12px;margin:4px 0 10px;display:block">` : '';
+    wrap.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="ea-world-t">
+      ${card}<h2 id="ea-world-t">${escapeHtml(w.title)}</h2>
+      ${w.subtitle ? `<p>${escapeHtml(w.subtitle)}</p>` : ''}
+      <p>This door leads out of Evo's Arcade to a world on <b>${escapeHtml(w.host ?? host)}</b>. It opens in a new tab, so the arcade stays open here for when you come back.</p>
+      <p style="font-size:12px;color:#c9bfff;word-break:break-all">${escapeHtml(w.url)}</p>
+      <div class="ea-row">
+        <a class="ea-btn pink" id="ea-world-go" href="${escapeHtml(w.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Visit ${escapeHtml(w.title)} ↗</a>
+        <button class="ea-btn" type="button" id="ea-world-stay">Stay in the arcade</button>
+      </div></div>`;
+    const close = () => {
+      wrap.remove();
+      document.removeEventListener('keydown', onKey);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    document.addEventListener('keydown', onKey);
+    wrap.querySelector<HTMLButtonElement>('#ea-world-stay')!.onclick = close;
+    wrap.querySelector<HTMLAnchorElement>('#ea-world-go')!.addEventListener('click', () => {
+      this.setStatus(`Opened ${w.title} in a new tab`);
+      window.setTimeout(close, 50);
+    });
+    wrap.addEventListener('click', (e) => e.target === wrap && close());
+    document.body.appendChild(wrap);
+    wrap.querySelector<HTMLAnchorElement>('#ea-world-go')!.focus();
   }
 
   setPeople(rows: PersonRow[]) {

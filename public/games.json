@@ -108,7 +108,15 @@
         "glow": "#ff6f91",
         "accent": "#ffb347"
       },
-      "page": "https://evo.ist/califa"
+      "page": "https://evo.ist/califa",
+      "art": {
+        "marquee": "art/califa/marquee.jpg",
+        "screens": [
+          "art/califa/screen-1.jpg",
+          "art/califa/screen-2.jpg"
+        ],
+        "logo": "art/califa/logo.png"
+      }
     },
     {
       "id": "leader-legacy",
