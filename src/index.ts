@@ -28,6 +28,10 @@ import { ArcadeSystem, arcadeHooks } from './systems/arcade-system.js';
 import { FlatLookSystem } from './systems/flat-look-system.js';
 import { presence, PresenceSystem } from './systems/presence-system.js';
 import { ArcadeUI } from './ui/overlay.js';
+import { MyArcadePanel } from './ui/my-arcade.js';
+import { CustomDecor } from './arcade/custom-decor.js';
+import { loadSetup, type MySetup } from './custom/store.js';
+import { hasVpxPlayer, resolveTable, VPX_PLAYER } from './custom/play.js';
 
 async function main() {
   const params = new URLSearchParams(location.search);
@@ -79,6 +83,9 @@ async function main() {
   }
   arcade.brand = buildBrandMarks(root);
   const stats = batchStatic(root);
+  // the player's own sign, visitors' signs and art frames (added after batching: they change)
+  const decor = new CustomDecor();
+  root.add(decor.root);
   console.info(`[arcade] meshes ${stats.before} -> ${stats.after} after static batching`);
   arcade.machines = runtimes;
   arcade.room = room;
@@ -138,7 +145,41 @@ async function main() {
     if (key === 'hideAll') presence.hideAll = value;
     if (key === 'bubble') presence.bubble = value;
     if (key === 'music') arcadeSys.pauseMusic(!value);
+    if (key === 'hideSigns') presence.hideSigns = value;
   };
+
+  // ------------------------------------------------------------- My Arcade (player's own setup)
+  const mySetup: MySetup = await loadSetup();
+  let ownUrls: string[] = [];
+  let pushProfile = () => {};
+  const applySetup = (s: MySetup) => {
+    decor.setMySign(s.sign);
+    decor.setArt(s.art.map((a) => a.blob));
+    for (const u of ownUrls) URL.revokeObjectURL(u);
+    ownUrls = s.tracks.map((t) => URL.createObjectURL(t.blob));
+    arcadeHooks.ownTracks = s.tracks.map((t, i) => ({ title: t.name, url: ownUrls[i] }));
+    pushProfile();
+  };
+  const mine = new MyArcadePanel(mySetup, {
+    onChange: applySetup,
+    onPlay: async (g) => {
+      mine.close();
+      if (g.kind === 'link') return arcadeSys.playOwn(g.title, g.url);
+      if (!(await hasVpxPlayer())) {
+        ui.showInfo({ title: g.title, status: 'open' }, 'This table is saved in your arcade. Visual Pinball X tables play in the Visual Pinball X 10.9 web player, which is being added to Evo\'s Arcade next. Until then you can open it in Visual Pinball X on your computer, phone or headset.');
+        return;
+      }
+      const table = await resolveTable(g, mySetup).catch(() => null);
+      if (!table) return ui.showInfo({ title: g.title, status: 'open' }, 'Could not open this table. If it came from your tables folder, open the folder again in My Arcade.');
+      arcadeSys.playOwn(g.title, `${VPX_PLAYER}?arcade=1`, (frame) => {
+        frame.contentWindow?.postMessage({ type: 'evos-arcade:open-table', name: g.file, table }, location.origin);
+      });
+    },
+  });
+  ui.onMyArcade = () => mine.toggle();
+  arcadeHooks.openMine = (section) => mine.toggle(section);
+  presence.onSigns = (list) => decor.setGuestSigns(list.map((x) => x.sign));
+  applySetup(mySetup);
 
   // test hook: ?autostart=solo|with skips the splash (used by automated checks)
   const auto = params.get('autostart');
@@ -195,7 +236,9 @@ async function main() {
     color: arcade.profile.color,
     status: arcade.playing?.def.id ?? '',
     vr: !!world.session,
+    sign: mySetup.sign,
   });
+  pushProfile = () => transport?.setProfile(profileNow());
   if (arcade.multiplayer) {
     arcade.roomName = (params.get('room') ?? 'lobby').replace(/[^a-z0-9-]/gi, '').slice(0, 32) || 'lobby';
     transport = params.get('transport') === 'local' ? new LocalTransport(validStatus) : new TrysteroTransport(validStatus);
@@ -233,7 +276,7 @@ async function main() {
   };
 
   if (choice.vr) world.launchXR();
-  if (params.has('debug') || auto) (window as any).__arcade = { world, arcade, ui, look: world.getSystem(FlatLookSystem), loco: world.getSystem(LocomotionSystem), arcadeSys, presenceSys };
+  if (params.has('debug') || auto) (window as any).__arcade = { world, arcade, ui, mine, decor, mySetup, look: world.getSystem(FlatLookSystem), loco: world.getSystem(LocomotionSystem), arcadeSys, presenceSys };
 }
 
 main().catch((err) => {

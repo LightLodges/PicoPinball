@@ -90,6 +90,8 @@ function store(key: string, val?: string): string | null {
 export type SplashResult = { mode: 'with' | 'solo'; vr: boolean; name: string; color: string };
 export type PersonRow = { id: string; name: string; color: string; status: string; hidden: boolean; blocked: boolean };
 
+export { el, escapeHtml };
+
 export class ArcadeUI {
   private hud = el('div', { id: 'ea-hud', class: 'ea ea-hidden' });
   private status = el('div', { id: 'ea-status', class: 'ea ea-hidden', role: 'status', 'aria-live': 'polite' });
@@ -109,10 +111,11 @@ export class ArcadeUI {
   onEmote: (e: Emote) => void = () => {};
   onHide: (id: string, hidden: boolean) => void = () => {};
   onBlock: (id: string) => void = () => {};
-  onToggle: (key: 'hideAll' | 'bubble' | 'music', value: boolean) => void = () => {};
+  onToggle: (key: 'hideAll' | 'bubble' | 'music' | 'hideSigns', value: boolean) => void = () => {};
+  onMyArcade: () => void = () => {};
   onLeaveRoom: () => void = () => {};
   onGameClosed: () => void = () => {};
-  settings = { hideAll: false, bubble: true, music: true };
+  settings = { hideAll: false, bubble: true, music: true, hideSigns: false };
 
   constructor(private xrSupported: boolean) {
     const style = document.createElement('style');
@@ -128,7 +131,9 @@ export class ArcadeUI {
       this.renderPanel();
     };
     const title = el('span', { class: 'pill', style: "font-family:'Audiowide';border-color:#ff2fa8" }, "Evo's Arcade");
-    this.hud.append(title, this.peopleCount, peopleBtn, this.vrBtn);
+    const mineBtn = el('button', { class: 'ea-btn pink', type: 'button' }, 'My Arcade');
+    mineBtn.onclick = () => this.onMyArcade();
+    this.hud.append(title, this.peopleCount, peopleBtn, mineBtn, this.vrBtn);
     for (const e of EMOTES) {
       const b = el('button', { type: 'button', 'aria-label': `Emote ${e}`, title: 'Send emote' }, e);
       b.onclick = () => this.onEmote(e);
@@ -188,7 +193,7 @@ export class ArcadeUI {
           <button type="button" data-mode="solo" aria-pressed="false">Solo<small>Just you. Nothing is shared.</small></button>
         </div>
         <div class="ea-disclose" id="ea-disc">
-          <b>What "with others" shares:</b> the name and colour you pick, where you are in the arcade, and which game you're playing.
+          <b>What "with others" shares:</b> the name and colour you pick, where you are in the arcade, which game you're playing, and the words on your neon sign if you light one in My Arcade.
           It goes straight to other visitors over encrypted peer-to-peer connections. Public relays only introduce you,
           and as with any peer-to-peer app, people in the room can see your IP address.
           No voice, camera or text chat, and nothing is kept on a server. Your name, colour and mode choice are remembered on this device only.
@@ -285,7 +290,7 @@ export class ArcadeUI {
   }
 
   /** Full-screen table with a Back to Arcade bar. */
-  openGame(def: MachineDef) {
+  openGame(def: Pick<MachineDef, 'title' | 'url'>, onFrameLoad?: (frame: HTMLIFrameElement) => void) {
     if (!def.url) return;
     this.closeGame(false);
     const g = el('div', { id: 'ea-game', class: 'ea', role: 'dialog', 'aria-label': def.title });
@@ -307,6 +312,7 @@ export class ArcadeUI {
       bar.append(note, tab);
     }
     const frame = el('iframe', { src: def.url, title: def.title, allow: 'autoplay; fullscreen; gamepad; screen-wake-lock; xr-spatial-tracking', allowfullscreen: 'true' });
+    if (onFrameLoad) frame.addEventListener('load', () => onFrameLoad(frame), { once: true });
     g.append(bar, frame);
     document.body.appendChild(g);
     this.game = g;
@@ -327,7 +333,7 @@ export class ArcadeUI {
     return this.game !== null;
   }
 
-  showInfo(def: MachineDef, note?: string) {
+  showInfo(def: Pick<MachineDef, 'title' | 'status'> & { subtitle?: string }, note?: string) {
     const wrap = el('div', { id: 'ea-info', class: 'ea' });
     const lines = note
       ? `<p>${escapeHtml(note)}</p>`
@@ -404,7 +410,7 @@ export class ArcadeUI {
       p.appendChild(row);
     }
     p.appendChild(el('h3', { style: 'margin-top:14px' }, 'Comfort & safety'));
-    const opt = (key: 'hideAll' | 'bubble' | 'music', label: string) => {
+    const opt = (key: 'hideAll' | 'bubble' | 'music' | 'hideSigns', label: string) => {
       const o = el('label', { class: 'opt' });
       const cb = el('input', { type: 'checkbox' }) as HTMLInputElement;
       cb.checked = this.settings[key];
@@ -417,6 +423,7 @@ export class ArcadeUI {
     };
     opt('bubble', 'Personal space bubble (fade people who get too close)');
     opt('hideAll', 'Hide everyone');
+    opt('hideSigns', "Hide visitors' neon signs");
     opt('music', 'Jukebox music');
     const leave = el('button', { class: 'ea-btn pink', type: 'button', style: 'margin-top:8px;width:100%' }, 'Leave room (go solo)');
     leave.onclick = () => this.onLeaveRoom();

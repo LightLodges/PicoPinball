@@ -28,6 +28,10 @@ export const arcadeHooks = {
   tracks: [] as JukeboxTrack[],
   /** Called when the local player starts / stops a game (presence status). */
   onPlaying: (_m: MachineRuntime | null) => {},
+  /** Opens the My Arcade panel (set in index.ts). */
+  openMine: null as ((section: 'sign' | 'music' | 'art' | 'games') => void) | null,
+  /** The player's own jukebox songs, appended to the house tracks. */
+  ownTracks: [] as JukeboxTrack[],
 };
 
 export class ArcadeSystem extends createSystem({
@@ -110,6 +114,8 @@ export class ArcadeSystem extends createSystem({
         this.world.exitXR();
         window.setTimeout(open, 350);
       } else open();
+    } else if (def.status === 'open' && !inXR && arcadeHooks.openMine) {
+      arcadeHooks.openMine('games');
     } else if (inXR) {
       this.infoText = def.status === 'coming-soon' ? `${def.title}: COMING SOON` : 'BAY OPEN: NEXT GAME LANDS HERE';
       this.infoUntil = performance.now() + 3500;
@@ -129,6 +135,19 @@ export class ArcadeSystem extends createSystem({
     } else {
       arcadeHooks.ui?.showWorld(p.def);
     }
+  }
+
+  /** One of the player's own games (My Arcade): same overlay and music handling as a cabinet. */
+  playOwn(title: string, url: string, onFrameLoad?: (f: HTMLIFrameElement) => void) {
+    if (arcadeHooks.ui?.gameOpen) return;
+    const open = () => {
+      this.pauseMusic(true);
+      arcadeHooks.ui?.openGame({ title, url }, onFrameLoad);
+    };
+    if (this.world.visibilityState.peek() !== VisibilityState.NonImmersive && this.world.session) {
+      this.world.exitXR();
+      window.setTimeout(open, 350);
+    } else open();
   }
 
   gameClosed() {
@@ -159,13 +178,18 @@ export class ArcadeSystem extends createSystem({
     arcade.room.jukebox.add(this.audio);
   }
 
+  private allTracks(): JukeboxTrack[] {
+    return arcadeHooks.ownTracks.length ? [...arcadeHooks.tracks, ...arcadeHooks.ownTracks] : arcadeHooks.tracks;
+  }
+
   nextTrack() {
-    if (!arcadeHooks.tracks.length) return;
+    const tracks = this.allTracks();
+    if (!tracks.length) return;
     this.ensureAudio();
     if (!this.audio) return;
     if (this.audio.context.state === 'suspended') this.audio.context.resume();
-    this.track = (this.track + 1) % arcadeHooks.tracks.length;
-    const t = arcadeHooks.tracks[this.track];
+    this.track = (this.track + 1) % tracks.length;
+    const t = tracks[this.track];
     if (this.audio.isPlaying) this.audio.stop();
     const el = new Audio();
     el.crossOrigin = 'anonymous';
@@ -269,7 +293,7 @@ export class ArcadeSystem extends createSystem({
       } else if (nearest && !ui.gameOpen) {
         const def = nearest.def;
         const idx = def.index;
-        const verb = def.status === 'live' ? `▶ Play ${def.title}` : def.status === 'coming-soon' ? `${def.title}: coming soon` : 'Open bay';
+        const verb = def.status === 'live' ? `▶ Play ${def.title}` : def.status === 'coming-soon' ? `${def.title}: coming soon` : 'Add your own game here';
         ui.setPrompt(`${verb}${arcade.touch ? '' : '  [E]'}`, () => this.activate(idx));
       } else {
         ui.setPrompt(null, null);

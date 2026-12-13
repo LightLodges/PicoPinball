@@ -2,7 +2,8 @@
  * Multiplayer presence for Evo's Arcade.
  *
  * What is shared (and nothing else): display name, avatar colour, head/hand
- * position at 12 Hz, which arcade game you're playing, preset emotes.
+ * position at 12 Hz, which arcade game you're playing, preset emotes, and
+ * the text + colour of your neon wall sign (filtered on the receiving side).
  * No voice, no camera, no free text chat, no persistent identity.
  *
  * Transport is pluggable. Default: Trystero (serverless WebRTC; public Nostr
@@ -11,10 +12,12 @@
  * A VIVERSE / Colyseus adapter can implement PresenceTransport later.
  */
 
+import { cleanSign, type SignSpec } from '../custom/clean.js';
+
 export const EMOTES = ['👋', '⭐', '🎉', '❤️', '😂', '👏'] as const;
 export type Emote = (typeof EMOTES)[number];
 
-export type PeerProfile = { name: string; color: string; status: string; vr: boolean };
+export type PeerProfile = { name: string; color: string; status: string; vr: boolean; sign?: SignSpec | null };
 export type PeerPose = {
   head: [number, number, number];
   yaw: number;
@@ -59,6 +62,7 @@ export function cleanProfile(raw: any, validStatus: Set<string>): PeerProfile | 
     color: COLOR_RE.test(raw.color) ? raw.color : '#ff2fa8',
     status: typeof raw.status === 'string' && validStatus.has(raw.status) ? raw.status : '',
     vr: raw.vr === true,
+    sign: cleanSign(raw.sign),
   };
 }
 

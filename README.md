@@ -69,6 +69,43 @@ Googie arch doors on the front wall, either side of the entrance, lead to Evo's 
 - **Realitycraft gem** (the crystal "Reality Craft" sticker) on the right wall between the clock and the snack bar.
 - Positions and glow colours are in `src/arcade/brand.ts`.
 
+## My Arcade (each player's own setup)
+
+The **My Arcade** button (top of the screen) lets every player make the arcade theirs. It's saved in their browser
+(IndexedDB) on their device. Nothing is uploaded.
+
+- **Neon sign:** their name or a few words (up to 22 characters), 8 colours, 4 letterings. It lights up on the back
+  wall above the starlight booths. In a room with others, the sign's words and colour go out with their profile and
+  show to the others in a row of up to 3 visitors' signs under their own. Signs from others pass a word filter on
+  arrival. Hide or Block on a person also hides their sign, and People & Safety has **Hide visitors' neon signs**.
+  The filter is a starter list. A public launch still needs a real report-and-review process.
+- **My music:** audio files added to the jukebox, heard only by that player.
+- **My art:** up to 4 pictures, framed on the side walls by the entrance, seen only by that player.
+- **My games:**
+  - a web game by its `https://` link (opens in the game overlay, like Califa);
+  - Visual Pinball X tables: `.vpx`, `.vpz` packs and `.vpxz` bundles, added as files;
+  - **Open my tables folder** (Chrome and Edge on a computer): picks a folder and finds every table in it, up to
+    3 folders deep. The folder is remembered and re-read each visit. This is the web's version of "scan the device".
+    Other browsers add files one by one; a native headset build can scan its storage.
+- Clicking an **open bay** opens My Arcade's games list.
+- Limits are in `src/custom/store.ts` (`LIMITS`).
+
+## Visual Pinball X 10.9
+
+Visual Pinball X 10.9.0 (beta) adds a WebAssembly/WebGPU build that runs in a browser, a Meta Quest build, and an open
+table format, the `.vpz` pack (JSON + glTF + the VBScript). The arcade is set up to use the web player:
+
+- Put the official VPX 10.9 web build in `public/vpx/` (its page at `public/vpx/index.html`). The arcade detects it.
+  Until then, **Play** on a table explains that the player is coming and the table stays saved.
+- The arcade opens `vpx/index.html?arcade=1` in the game overlay and posts
+  `{ type: 'evos-arcade:open-table', name, table }`, where `table` is a `File` (.vpx/.vpz/.vpxz) or a
+  `FileSystemDirectoryHandle` (an unzipped .vpz pack). The VPX page needs a small listener for that message:
+  write the table into its file system and start it with `-play`. Nothing is uploaded.
+- VPX tables that recreate real machines often need that machine's ROM. ROMs and licensed artwork are not shipped with
+  the arcade; players bring tables they have the right to use.
+- Licensing: the VPX team has moved most of VPX to GPLv3+, but files without a GPLv3+ header remain under the old
+  MAME-style licence (no commercial use). Check this before bundling the VPX player inside a paid app.
+
 ## How play works
 
 Tables open full-screen in an overlay with a **Back to Arcade** button. They are the original Pillowfort three.js pages, with three.js 0.186.1 and Rapier 0.21.0 stored locally in `public/vendor/` instead of loaded from a CDN.
@@ -191,6 +228,9 @@ src/arcade/textures.ts     canvas textures: carpet, murals, marquees, DMD, namep
 src/arcade/kit.ts          shared materials, neon tubes, static batcher
 src/arcade/portals.ts      world doors (googie arch, swirling view, sign)
 src/arcade/brand.ts        XRGuide + Realitycraft wall logos
+src/arcade/custom-decor.ts the player's neon sign, visitors' signs, art frames
+src/custom/*.ts            My Arcade storage, sign filter, VPX table hand-off
+src/ui/my-arcade.ts        the My Arcade panel
 src/systems/*.ts           attract mode + play, flat look controls, presence avatars
 src/net/presence.ts        presence transports + validation
 src/ui/overlay.ts          splash/consent, HUD, game overlay, people & safety panel, joystick

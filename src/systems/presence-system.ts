@@ -2,6 +2,7 @@
  * Renders other visitors as little googie "astro buddies" and sends our pose.
  * Safety: personal-space bubble, hide / block per person, hide everyone.
  */
+import type { SignSpec } from '../custom/clean.js';
 import {
   CanvasTexture,
   Color,
@@ -60,6 +61,10 @@ export const presence = {
   onPeople: (_rows: PersonRow[]) => {},
   hideAll: false,
   bubble: true,
+  /** Hide every visitor's neon wall sign (People & Safety). */
+  hideSigns: false,
+  /** Visitors' neon signs to show on the wall, nearest-joined first. */
+  onSigns: (_signs: Array<{ id: string; sign: SignSpec }>) => {},
 };
 
 const SHARED = {
@@ -77,6 +82,8 @@ const SHARED = {
 export class PresenceSystem extends createSystem({ state: { required: [ArcadeState] } }) {
   private avatars = new Map<string, Avatar>();
   private sendAccum = 0;
+  private signAccum = 0;
+  private signKey = '';
   private buf = new Float32Array(11);
   private tmp = new Vector3();
   private head = new Vector3();
@@ -301,6 +308,24 @@ export class PresenceSystem extends createSystem({ state: { required: [ArcadeSta
       if (emote) a.plate.position.y += Math.sin(now / 160) * 0.01;
     }
     for (const a of this.avatars.values()) if (!a.target || a.blocked) a.group.visible = false;
+
+    // visitors' wall signs: refreshed twice a second, only when the set changes
+    this.signAccum += dt;
+    if (this.signAccum > 0.5) {
+      this.signAccum = 0;
+      const signs: Array<{ id: string; sign: SignSpec }> = [];
+      if (!presence.hideAll && !presence.hideSigns) {
+        for (const a of this.avatars.values()) {
+          if (a.blocked || a.hidden || !a.profile.sign || now - a.lastSeen > 8000) continue;
+          signs.push({ id: a.id, sign: a.profile.sign });
+        }
+      }
+      const key = signs.map((x) => `${x.id}:${x.sign.text}:${x.sign.color}:${x.sign.style}`).join('|');
+      if (key !== this.signKey) {
+        this.signKey = key;
+        presence.onSigns(signs);
+      }
+    }
 
     if (this.peopleDirty) {
       this.peopleDirty = false;
