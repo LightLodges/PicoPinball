@@ -109,8 +109,17 @@ export class ArcadeSystem extends createSystem({
         arcadeHooks.onPlaying(m);
         arcadeHooks.ui?.openGame(def);
       };
-      // The tables are flat 3D pages: leave the headset session, then open the table.
-      if (inXR && this.world.session) {
+      // A pinball table has its own VR mode, but a headset session can't be carried into another page: leave the
+      // arcade's session and open the table full-page, where a big Enter VR prompt (and, on Quest, the browser's own
+      // offer) takes the player straight back into VR. Other games still open flat inside the arcade.
+      const vrTable = def.kind === 'pinball' && /^tables\//.test(def.url);
+      if (inXR && this.world.session && vrTable) {
+        this.world.exitXR();
+        const target = new URL(def.url, location.href);
+        target.searchParams.set('vr', '1');
+        target.searchParams.set('from', 'arcade');
+        window.setTimeout(() => location.assign(target.href), 350);
+      } else if (inXR && this.world.session) {
         this.world.exitXR();
         window.setTimeout(open, 350);
       } else open();

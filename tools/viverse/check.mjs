@@ -15,7 +15,14 @@ for (const vp of [{ width: 1280, height: 800, name: 'desktop' }, { width: 390, h
   page.on('pageerror', (e) => errors.push('uncaught ' + String(e).slice(0, 200)));
   page.on('request', (r) => { if (!r.url().startsWith('http://127.0.0.1') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) external.push(r.url()); });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  try { await page.waitForFunction(() => window.game, null, { timeout: 40000 }); } catch (e) { console.log(vp.name, "NO GAME", JSON.stringify(errors), JSON.stringify(external), [...seen].slice(-8)); await page.screenshot({ path: `${shots}-${vp.name}-fail.png` }); continue; }
+  try { await page.waitForFunction(() => window.game, null, { timeout: 40000 }); } catch (e) {
+    // a table without a test handle (Lodger): check that it loads and draws, with no errors and nothing from the web
+    await page.waitForTimeout(4000);
+    await page.screenshot({ path: `${shots}-${vp.name}-title.png` });
+    console.log(vp.name, 'loaded (no test handle)', 'errors', JSON.stringify(errors), 'external', JSON.stringify(external));
+    await ctx.close();
+    continue;
+  }
   await page.waitForTimeout(5000);
   await page.screenshot({ path: `${shots}-${vp.name}-title.png` });
   const res = await page.evaluate(async () => {

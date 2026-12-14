@@ -464,10 +464,18 @@ export function buildPinball(def: MachineDef): MachineRuntime {
   const startMat = (startBtn.material as MeshBasicMaterial).clone();
   startBtn.material = startMat;
 
+  // hand tracking: an invisible pad over the START button, pressed with a fingertip
+  const pokePad = new Mesh(new CylinderGeometry(0.032, 0.032, 0.03, 16), new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  pokePad.position.copy(startBtn.position);
+  pokePad.rotation.copy(startBtn.rotation);
+  pokePad.userData.batch = false;
+  root.add(pokePad);
+
   return {
     def,
     root,
     hitTarget: hit,
+    pokeTarget: pokePad,
     promptAnchor: new Vector3(0, 2.05, 0.2),
     standPoint: new Vector3(0, 0, L / 2 + 0.55),
     update(t: number, near: boolean, hovered: boolean) {

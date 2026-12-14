@@ -8,6 +8,7 @@ import {
   LocomotionEnvironment,
   LocomotionSystem,
   PMREMGenerator,
+  PokeInteractable,
   RayInteractable,
   Vector3,
   World,
@@ -100,13 +101,20 @@ async function main() {
       .createTransformEntity(m.hitTarget, me)
       .addComponent(RayInteractable)
       .addComponent(ArcadeMachine, { index: m.def.index, gameId: m.def.id, status: m.def.status });
+    // hand tracking: press the cabinet's START button with a fingertip
+    if (m.pokeTarget) {
+      world
+        .createTransformEntity(m.pokeTarget, me)
+        .addComponent(PokeInteractable)
+        .addComponent(ArcadeMachine, { index: m.def.index, gameId: m.def.id, status: m.def.status });
+    }
   }
   for (const p of portals) {
     const pe = world.createTransformEntity(p.root, rootEntity);
-    world.createTransformEntity(p.hitTarget, pe).addComponent(RayInteractable).addComponent(WorldPortal, { index: p.def.index, worldId: p.def.id });
+    world.createTransformEntity(p.hitTarget, pe).addComponent(RayInteractable).addComponent(PokeInteractable).addComponent(WorldPortal, { index: p.def.index, worldId: p.def.id });
   }
   const jbEntity = world.createTransformEntity(room.jukebox, rootEntity);
-  world.createTransformEntity(room.jukeboxHit, jbEntity).addComponent(RayInteractable).addComponent(Jukebox);
+  world.createTransformEntity(room.jukeboxHit, jbEntity).addComponent(RayInteractable).addComponent(PokeInteractable).addComponent(Jukebox);
   // walkable floor + walls + furniture footprints for IWSDK locomotion
   world.createTransformEntity(room.colliders).addComponent(LocomotionEnvironment, { type: EnvironmentType.STATIC });
 

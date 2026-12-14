@@ -22,6 +22,8 @@ export type MachineRuntime = {
   def: MachineDef;
   root: Object3D;
   hitTarget: Mesh;
+  /** A small pad on the machine's START button that a fingertip can press (hand tracking). */
+  pokeTarget?: Mesh;
   /** Local point above the machine for the hover label. */
   promptAnchor: Vector3;
   /** Local point on the floor where a player stands to play. */

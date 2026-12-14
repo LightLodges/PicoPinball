@@ -14617,7 +14617,7 @@ var ArcadeUIController = class {
 // tables-src/xrkit/xrkit.ts
 import * as THREE3 from "three";
 var BTN = { trigger: 0, squeeze: 1, thumbstick: 3, a: 4, b: 5 };
-var XRKit = class {
+var _XRKit = class _XRKit {
   constructor(h) {
     this.h = h;
     this.rig = new THREE3.Group();
@@ -14634,6 +14634,10 @@ var XRKit = class {
     this.fadeLevel = 0;
     this.fadeTarget = 0;
     this.lastUpdate = 0;
+    this.heightOffsetM = 0;
+    this.stickTilted = false;
+    this.shadowFrame = 0;
+    this.shadowAuto = true;
     this.pendingStance = -1;
     this.rays = [];
     this.handSpheres = [];
@@ -14643,9 +14647,37 @@ var XRKit = class {
     this.pokeArmed = /* @__PURE__ */ new Map();
     this.button = null;
     this.launchHeld = false;
+    // cabinet controls for hand tracking (rig-local metres)
+    this.deck = new THREE3.Group();
+    this.deckW = 0.6;
+    this.knobFaceZ = 0.08;
+    this.flipPressed = { left: false, right: false };
+    this.knobRest = new THREE3.Vector3();
+    this.knobGrab = null;
+    this.knobSpring = 0;
+    this.handState = /* @__PURE__ */ new Map();
+    this.shoveCooldown = 0;
+    /** counts of hand actions, for tests (?xrtest exposes the kit as window.__xrkit) */
+    this.stats = { buttonFlips: { left: 0, right: 0 }, knobFires: 0, lastPower: 0, shoves: 0 };
+    this.standParts = [];
+    this.slab = null;
+    this.bigPrompt = null;
     this.roomOrig = /* @__PURE__ */ new Map();
     this.legOrig = /* @__PURE__ */ new Map();
     this.fogDensity = -1;
+    /**
+     * Square point sprites (dust motes, stars, rain drawn as THREE.Points without a texture) read as floating squares
+     * once your head is among them, so in VR they get a soft round dot at half size; restored on exit.
+     */
+    this.pointsOrig = /* @__PURE__ */ new Map();
+    this.dotTex = null;
+    /**
+     * A flat picture used as scene.background is drawn glued to the screen; in a headset that reads as a picture stuck
+     * to your face. In VR it goes on a wide curved wall behind the table instead (part of the room, so it scales with it).
+     */
+    this.bgWall = null;
+    this.bgSaved = null;
+    this.bgColor = new THREE3.Color(0);
     this.rig.name = "xr-rig";
     this.rig.add(this.camera);
     this.rig.visible = false;
@@ -14695,7 +14727,124 @@ var XRKit = class {
     this.cursor.renderOrder = 30;
     this.cursor.visible = false;
     this.rig.add(this.cursor);
+    const accent = new THREE3.Color(8386303);
+    const dark = new THREE3.MeshStandardMaterial({ color: 1119004, roughness: 0.5, metalness: 0.6 });
+    this.deckBody = new THREE3.Mesh(new THREE3.BoxGeometry(1, 0.07, 0.14), dark);
+    this.deckPost = new THREE3.Mesh(new THREE3.CylinderGeometry(0.03, 0.05, 1, 16), dark);
+    this.deck.add(this.deckBody, this.deckPost);
+    const btnGeo = new THREE3.CylinderGeometry(0.019, 0.019, 0.016, 24);
+    btnGeo.rotateZ(Math.PI / 2);
+    const mk = (side) => {
+      const m = new THREE3.MeshStandardMaterial({ color: 16777215, emissive: accent, emissiveIntensity: 0.35, roughness: 0.3, metalness: 0.2 });
+      const b = new THREE3.Mesh(btnGeo, m);
+      b.name = `xr-flip-${side}`;
+      const bezel = new THREE3.Mesh(new THREE3.TorusGeometry(0.023, 4e-3, 8, 24), new THREE3.MeshStandardMaterial({ color: 14212582, metalness: 0.9, roughness: 0.2 }));
+      bezel.rotation.y = Math.PI / 2;
+      bezel.position.x = side === "left" ? 4e-3 : -4e-3;
+      b.add(bezel);
+      this.deck.add(b);
+      return { b, m };
+    };
+    const L = mk("left");
+    const R = mk("right");
+    this.flipBtns = { left: L.b, right: R.b };
+    this.flipBtnMats = { left: L.m, right: R.m };
+    this.knob = new THREE3.Group();
+    this.knob.name = "xr-plunger-knob";
+    const rod = new THREE3.Mesh(new THREE3.CylinderGeometry(6e-3, 6e-3, 0.12, 12), new THREE3.MeshStandardMaterial({ color: 15265269, metalness: 0.95, roughness: 0.15 }));
+    rod.rotation.x = Math.PI / 2;
+    rod.position.z = -0.04;
+    const ball = new THREE3.Mesh(new THREE3.SphereGeometry(0.021, 20, 14), new THREE3.MeshStandardMaterial({ color: 16726906, emissive: 16726906, emissiveIntensity: 0.25, roughness: 0.25, metalness: 0.3 }));
+    ball.position.z = 0.025;
+    this.knob.add(rod, ball);
+    this.deck.add(this.knob);
+    this.deck.visible = false;
+    this.rig.add(this.deck);
+    this.buildStand();
     this.addEnterButton();
+    if (/[?&]xrtest\b/.test(location.search)) window.__xrkit = this;
+  }
+  buildStand() {
+    const room = this.h.room;
+    const st = room?.stand;
+    if (!room || !st) return;
+    const f = this.h.playfield.frontCenter;
+    const floorY = f.y - room.floorDepth;
+    const table = room.table;
+    table.updateMatrixWorld(true);
+    const e = table.matrixWorld.elements;
+    const size = st.legSize ?? this.h.playfield.width * 0.045;
+    const mat = new THREE3.MeshStandardMaterial({ color: st.legColor ?? 3090983, roughness: 0.42, metalness: 0.72 });
+    const geo = new THREE3.BoxGeometry(size, 1, size);
+    room.legs = room.legs ?? [];
+    for (const [x, z] of st.corners) {
+      const floorLocal = (floorY - e[1] * x - e[9] * z - e[13]) / e[5];
+      const hgt = st.topY - floorLocal;
+      const leg = new THREE3.Mesh(geo, mat);
+      leg.name = "xr-stand-leg";
+      leg.scale.y = hgt;
+      leg.position.set(x, st.topY - hgt / 2, z);
+      leg.castShadow = true;
+      leg.visible = false;
+      table.add(leg);
+      room.legs.push({ mesh: leg, topY: st.topY });
+      this.standParts.push(leg);
+    }
+    if (st.floorColor !== void 0) {
+      const floor = new THREE3.Mesh(
+        new THREE3.CircleGeometry(this.h.playfield.width * 16, 64),
+        new THREE3.MeshStandardMaterial({ color: st.floorColor, roughness: 0.94, metalness: 0.04 })
+      );
+      floor.name = "xr-stand-floor";
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(f.x, floorY, f.z);
+      floor.receiveShadow = true;
+      floor.visible = false;
+      this.h.scene.add(floor);
+      this.standParts.push(floor);
+    }
+  }
+  buildSlab() {
+    const room = this.h.room;
+    const sl = room?.stand?.slab;
+    if (!room || !sl || this.slab) return;
+    const table = room.table;
+    table.updateMatrixWorld(true);
+    const inv = new THREE3.Matrix4().copy(table.matrixWorld).invert();
+    const box = new THREE3.Box3();
+    const tmp = new THREE3.Box3();
+    table.traverse((o) => {
+      const m = o;
+      if (!m.isMesh || !m.geometry || this.standParts.includes(o) || !o.visible) return;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      tmp.copy(m.geometry.boundingBox).applyMatrix4(new THREE3.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+      if (tmp.max.y < sl.topY - 0.5 || !isFinite(tmp.min.x)) return;
+      box.union(tmp);
+    });
+    if (box.isEmpty()) return;
+    const front = table.worldToLocal(this.h.playfield.frontCenter.clone()).z;
+    const minZ = box.min.z;
+    const maxZ = Math.min(box.max.z, front) - 0.02;
+    const geo = new THREE3.BoxGeometry(1, 1, 1);
+    const mat = new THREE3.MeshStandardMaterial({ color: sl.color ?? 2367518, roughness: 0.86, metalness: 0.08 });
+    const slab = new THREE3.Mesh(geo, mat);
+    slab.name = "xr-stand-slab";
+    slab.receiveShadow = true;
+    slab.scale.set(box.max.x - box.min.x, 1, maxZ - minZ);
+    const cx = (box.min.x + box.max.x) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const f = this.h.playfield.frontCenter;
+    const floorY = f.y - room.floorDepth;
+    const e = table.matrixWorld.elements;
+    const floorLocal = (floorY - e[1] * cx - e[9] * cz - e[13]) / e[5];
+    const hgt = sl.topY - floorLocal;
+    slab.scale.y = hgt;
+    slab.position.set(cx, sl.topY - hgt / 2, cz);
+    table.add(slab);
+    room.legs = room.legs ?? [];
+    room.legs.push({ mesh: slab, topY: sl.topY });
+    this.standParts.push(slab);
+    this.slab = slab;
   }
   get active() {
     return this.session !== null;
@@ -14726,11 +14875,61 @@ var XRKit = class {
     b.onclick = () => this.session ? this.session.end() : this.enter();
     document.body.appendChild(b);
     this.button = b;
+    const params = new URLSearchParams(location.search);
+    if (params.get("from") === "arcade") this.addArcadeLink();
+    if (params.get("vr") === "1") {
+      this.showBigPrompt();
+      const offer = xr.offerSession;
+      if (offer) {
+        offer.call(xr, "immersive-vr", _XRKit.SESSION_INIT).then((session) => this.session ? session.end() : this.begin(session)).catch(() => {
+        });
+      }
+    }
+  }
+  showBigPrompt() {
+    const title = document.title.split(/[—|-]/)[0].trim() || "this table";
+    const d = document.createElement("div");
+    d.setAttribute("role", "dialog");
+    d.setAttribute("aria-label", `Play ${title} in VR`);
+    d.style.cssText = "position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:rgba(4,6,16,.78);backdrop-filter:blur(4px);font:600 16px/1.4 system-ui,sans-serif;color:#dff;text-align:center";
+    const go = document.createElement("button");
+    go.type = "button";
+    go.textContent = `ENTER VR \xB7 ${title.toUpperCase()}`;
+    go.style.cssText = "min-width:min(80vw,520px);padding:28px 36px;border-radius:22px;border:3px solid #7ff6ff;background:rgba(10,18,40,.95);color:#7ff6ff;font:800 clamp(20px,4vw,34px)/1.1 system-ui,sans-serif;letter-spacing:.08em;cursor:pointer;box-shadow:0 0 40px rgba(127,246,255,.5)";
+    go.onclick = () => void this.enter();
+    const hint = document.createElement("div");
+    hint.textContent = "Pinch or tap to play in your headset. Hands: press the side buttons to flip, pull the knob to launch.";
+    hint.style.cssText = "max-width:min(80vw,520px);opacity:.85";
+    const flat = document.createElement("button");
+    flat.type = "button";
+    flat.textContent = "Play on the screen instead";
+    flat.style.cssText = "background:none;border:0;color:#9fd;text-decoration:underline;font:600 15px system-ui,sans-serif;cursor:pointer";
+    flat.onclick = () => this.hideBigPrompt();
+    d.append(go, hint, flat);
+    document.body.appendChild(d);
+    this.bigPrompt = d;
+  }
+  hideBigPrompt() {
+    this.bigPrompt?.remove();
+    this.bigPrompt = null;
+  }
+  /** opened from Evo's Arcade: a way back on the flat page */
+  addArcadeLink() {
+    const a = document.createElement("a");
+    a.href = new URL("../../?vr=1", location.href).href;
+    a.textContent = "\u25C0 ARCADE";
+    a.setAttribute("aria-label", "Back to Evo's Arcade");
+    a.style.cssText = "position:fixed;left:14px;bottom:14px;z-index:9999;padding:12px 16px;border-radius:10px;border:2px solid #ffd400;background:rgba(6,10,24,.86);color:#ffd400;font:700 15px/1 system-ui,sans-serif;letter-spacing:.1em;text-decoration:none";
+    document.body.appendChild(a);
   }
   async enter() {
     const xr = navigator.xr;
     if (!xr || this.session) return;
-    const session = await xr.requestSession("immersive-vr", { optionalFeatures: ["local-floor", "hand-tracking"] });
+    const session = await xr.requestSession("immersive-vr", _XRKit.SESSION_INIT);
+    await this.begin(session);
+  }
+  async begin(session) {
+    this.hideBigPrompt();
     const r = this.h.renderer;
     r.xr.enabled = true;
     r.xr.setReferenceSpaceType("local-floor");
@@ -14741,7 +14940,15 @@ var XRKit = class {
     } catch {
     }
     this.session = session;
+    this.softenPoints(true);
+    this.wrapBackground(true);
+    this.shadowAuto = r.shadowMap.autoUpdate;
+    r.shadowMap.autoUpdate = false;
+    r.shadowMap.needsUpdate = true;
     this.rig.visible = true;
+    this.deck.visible = true;
+    this.buildSlab();
+    for (const o of this.standParts) o.visible = true;
     this.applyStance(this.stanceIndex);
     session.addEventListener("end", () => this.onEnd());
     session.addEventListener("selectstart", (e) => this.onSelect(e, true));
@@ -14754,11 +14961,23 @@ var XRKit = class {
   onEnd() {
     this.session = null;
     this.fitRoom(null);
+    this.wrapBackground(false);
     this.rig.visible = false;
     this.h.renderer.xr.enabled = false;
+    this.h.renderer.shadowMap.autoUpdate = this.shadowAuto;
+    this.softenPoints(false);
     for (const side of ["left", "right"]) this.h.flipper(side, false);
     if (this.launchHeld) this.h.plunger(false);
     this.launchHeld = false;
+    if (this.knobGrab) {
+      this.knobGrab = null;
+      if (this.h.plungerFire) this.h.plungerPull?.(null);
+      else this.h.plunger(false);
+    }
+    for (const side of ["left", "right"]) this.flipPressed[side] = false;
+    this.handState.clear();
+    this.deck.visible = false;
+    for (const o of this.standParts) o.visible = false;
     this.flipping.clear();
     this.pressedButton.clear();
     if (this.button) this.button.textContent = "ENTER VR";
@@ -14778,19 +14997,21 @@ var XRKit = class {
     const toward = (this.h.playfield.towardPlayer ?? new THREE3.Vector3(0, 0, 1)).clone().setY(0).normalize();
     this.rig.scale.setScalar(unitsPerM);
     this.rig.rotation.set(0, Math.atan2(toward.x, toward.z), 0);
+    const frontH = Math.max(0.3, s.frontHeightM + this.heightOffsetM);
     this.rig.position.set(
       f.x + toward.x * s.standM * unitsPerM,
-      f.y - s.frontHeightM * unitsPerM,
+      f.y - frontH * unitsPerM,
       f.z + toward.z * s.standM * unitsPerM
     );
     const lengthM = (this.h.playfield.length ?? this.h.playfield.width * 1.7) / unitsPerM;
     const px = -(s.playfieldWidthM / 2 + 0.3);
     const pz = -(s.standM + Math.min(lengthM * 0.4, 0.75));
-    this.panel.position.set(px, Math.max(s.frontHeightM + 0.4, 1.1), pz);
+    this.panel.position.set(px, Math.max(frontH + 0.4, 1.1), pz);
     this.panel.rotation.set(-0.12, Math.atan2(-px, -pz) * 0.85, 0, "YXZ");
     this.panel.scale.setScalar(Math.min(1.6, Math.max(1, Math.hypot(px, pz) / 0.9)));
+    this.placeDeck(s, frontH);
     this.rig.updateMatrixWorld(true);
-    this.fitRoom(f.y - s.frontHeightM * unitsPerM);
+    this.fitRoom(f.y - frontH * unitsPerM);
     s.apply?.();
     this.lastHudKey = "";
   }
@@ -14816,12 +15037,18 @@ var XRKit = class {
     for (const { mesh, topY } of room.legs ?? []) {
       let lo = this.legOrig.get(mesh);
       if (!lo) {
-        const box = new THREE3.Box3().setFromObject(mesh);
-        lo = { y: mesh.position.y, sy: mesh.scale.y, h: box.max.y - box.min.y };
+        lo = { y: mesh.position.y, sy: mesh.scale.y, h: 0 };
         this.legOrig.set(mesh, lo);
       }
-      const want = topY - newFloor;
-      const had = topY - origFloor;
+      const parent = mesh.parent;
+      let floorLocal = (wy) => wy;
+      if (parent) {
+        parent.updateMatrixWorld(true);
+        const e = parent.matrixWorld.elements;
+        floorLocal = (wy) => (wy - e[1] * mesh.position.x - e[9] * mesh.position.z - e[13]) / e[5];
+      }
+      const want = topY - floorLocal(newFloor);
+      const had = topY - floorLocal(origFloor);
       mesh.scale.y = lo.sy * (want / had);
       mesh.position.y = topY - (topY - lo.y) * (want / had);
     }
@@ -14831,12 +15058,195 @@ var XRKit = class {
       fog.density = this.fogDensity / k;
     }
   }
+  // ------------------------------------------------------------------ cabinet controls for hands
+  /**
+   * At a real-size cabinet the flipper buttons sit on the cabinet's sides and the knob on its front, like a real
+   * machine. On bigger views the table is too wide to reach both sides, so the same controls stand on a small console
+   * in front of the player at hand height.
+   */
+  placeDeck(s, frontH) {
+    const unitsPerM = this.h.playfield.width / s.playfieldWidthM;
+    const cabHalf = this.h.playfield.cabinetWidth ? this.h.playfield.cabinetWidth / 2 / unitsPerM : s.playfieldWidthM / 2 + 0.035;
+    const onCabinet = cabHalf <= 0.5 && frontH >= 0.75 && frontH <= 1.1;
+    if (onCabinet) {
+      this.deckW = 2 * cabHalf;
+      this.deck.position.set(0, frontH - 0.05, -(s.standM + 0.09));
+      this.knobFaceZ = 0.09;
+      this.deckBody.visible = false;
+      this.deckPost.visible = false;
+    } else {
+      this.deckW = 0.6;
+      const y = Math.min(1, Math.max(0.86, frontH - 0.02));
+      this.deck.position.set(0, y, -Math.max(0.18, s.standM - 0.1));
+      this.knobFaceZ = 0.07;
+      this.deckBody.visible = true;
+      this.deckBody.scale.set(this.deckW, 1, 1);
+      this.deckPost.visible = true;
+      this.deckPost.scale.set(1, y, 1);
+      this.deckPost.position.set(0, -y / 2, 0);
+    }
+    this.flipBtns.left.position.set(-this.deckW / 2 - 6e-3, 0, 0);
+    this.flipBtns.right.position.set(this.deckW / 2 + 6e-3, 0, 0);
+    this.knobRest.set(this.deckW / 2 - 0.07, onCabinet ? -0.075 : -5e-3, this.knobFaceZ + 0.04);
+    this.knob.position.copy(this.knobRest);
+  }
+  /** fingertips, pinch point and palm of each tracked hand, rig-local metres */
+  readHand(src, frame, ref, dt) {
+    const hand = src.hand;
+    const get = (name) => {
+      const space = hand.get(name);
+      const jp = space ? frame.getJointPose?.(space, ref) : null;
+      return jp ? new THREE3.Vector3(jp.transform.position.x, jp.transform.position.y, jp.transform.position.z) : null;
+    };
+    const tips = _XRKit.TIP_JOINTS.map(get).filter((v) => !!v);
+    const thumb = get("thumb-tip");
+    const index = get("index-finger-tip");
+    const palm = get("middle-finger-metacarpal") ?? get("wrist");
+    let st = this.handState.get(src);
+    if (!st) {
+      st = { tips: [], pinch: null, palm: null, open: false, palmPrev: null, vz: 0 };
+      this.handState.set(src, st);
+    }
+    st.tips = tips;
+    st.pinch = thumb && index ? thumb.clone().add(index).multiplyScalar(0.5) : null;
+    st.open = !!(thumb && index && thumb.distanceTo(index) > 0.05);
+    if (palm && st.palmPrev && dt > 0) {
+      const vz = (palm.z - st.palmPrev.z) / dt;
+      st.vz = st.vz * 0.4 + vz * 0.6;
+    }
+    if (dt > 0) st.palmPrev = palm ? palm.clone() : null;
+    st.palm = palm;
+  }
+  /** a point in rig-local metres, in the deck's frame (the deck is never rotated) */
+  toDeck(p) {
+    return p.clone().sub(this.deck.position);
+  }
+  /** Flipper buttons: any fingertip pushed into a side button holds that flipper. */
+  updateFlipButtons() {
+    const half = this.deckW / 2;
+    for (const side of ["left", "right"]) {
+      const sign = side === "left" ? -1 : 1;
+      let pressed = false;
+      let near = false;
+      for (const st of this.handState.values()) {
+        for (const tip of st.tips) {
+          const d = this.toDeck(tip);
+          const out = sign * d.x - half;
+          const onFace = Math.abs(d.y) < 0.034 && Math.abs(d.z) < 0.04;
+          if (!onFace) continue;
+          if (out < 0.06) near = true;
+          if (out < (this.flipPressed[side] ? 0.022 : 8e-3) && out > -0.08) pressed = true;
+        }
+      }
+      if (pressed !== this.flipPressed[side]) {
+        this.flipPressed[side] = pressed;
+        this.h.flipper(side, pressed);
+        if (pressed) this.stats.buttonFlips[side]++;
+      }
+      const b = this.flipBtns[side];
+      b.position.x = sign * (half + (pressed ? 1e-3 : 6e-3));
+      this.flipBtnMats[side].emissiveIntensity = pressed ? 1.6 : near ? 0.8 : 0.35;
+    }
+  }
+  /** Plunger knob: pinch near it to take hold, draw back toward you, open the pinch to fire. */
+  tryGrabKnob(src) {
+    const st = this.handState.get(src);
+    if (!st?.pinch || this.knobGrab) return false;
+    const k = this.deck.position.clone().add(this.knobRest);
+    k.z += 0.025;
+    const tips = st.tips.slice(0, 2);
+    const d = Math.min(st.pinch.distanceTo(k), ...tips.map((t) => t.distanceTo(k)));
+    if (d > 0.09) return false;
+    if (!this.h.hud().playing) {
+      this.h.start(1);
+      return true;
+    }
+    this.knobGrab = { src, startZ: st.pinch.z, pull: 0 };
+    if (!this.h.plungerFire) this.h.plunger(true);
+    return true;
+  }
+  releaseKnob(src) {
+    const g = this.knobGrab;
+    if (!g || g.src !== src) return false;
+    this.knobGrab = null;
+    this.knobSpring = g.pull;
+    if (this.h.plungerFire) {
+      if (g.pull > 0.08) {
+        this.h.plungerFire(g.pull);
+        this.stats.knobFires++;
+        this.stats.lastPower = g.pull;
+      } else this.h.plungerPull?.(null);
+    } else {
+      this.h.plunger(false);
+    }
+    return true;
+  }
+  // a full pull is 10 cm, about a real plunger's stroke
+  updateKnob(dt) {
+    const g = this.knobGrab;
+    if (g) {
+      const st = this.handState.get(g.src);
+      if (st?.pinch) {
+        g.pull = Math.max(0, Math.min(1, (st.pinch.z - g.startZ) / _XRKit.PULL_M));
+        this.h.plungerPull?.(g.pull);
+      }
+      this.knob.position.z = this.knobRest.z + g.pull * _XRKit.PULL_M;
+    } else if (this.knobSpring > 0) {
+      this.knobSpring = Math.max(0, this.knobSpring - dt * 12);
+      this.knob.position.z = this.knobRest.z + this.knobSpring * _XRKit.PULL_M;
+    }
+  }
+  /** Palm shove: an open hand pushed quickly into the cabinet's front nudges the table (tilt rules still apply). */
+  updateShove(dt) {
+    this.shoveCooldown = Math.max(0, this.shoveCooldown - dt);
+    const s = this.h.stances[this.stanceIndex];
+    if (!s || this.shoveCooldown > 0) return;
+    const frontH = Math.max(0.3, s.frontHeightM + this.heightOffsetM);
+    const halfW = Math.min(s.playfieldWidthM / 2, 0.7) + 0.08;
+    for (const [src, st] of this.handState) {
+      if (!st.palm || !st.open || this.knobGrab?.src === src) continue;
+      const p = st.palm;
+      const atFront = p.z < -(s.standM - 0.14) && p.z > -(s.standM + 0.1) && p.y > frontH - 0.3 && p.y < frontH + 0.12 && Math.abs(p.x) < halfW;
+      const atDeck = this.deckBody.visible && Math.abs(p.x) < this.deckW / 2 + 0.05 && Math.abs(p.y - this.deck.position.y) < 0.15 && Math.abs(p.z - this.deck.position.z) < 0.16;
+      if ((atFront || atDeck) && st.vz < -1.1) {
+        this.shoveCooldown = 0.7;
+        this.stats.shoves++;
+        this.h.nudge();
+        return;
+      }
+    }
+  }
   // ------------------------------------------------------------------ input
   handed(src) {
     return src.handedness === "left" ? "left" : "right";
   }
   onSelect(e, down) {
     const src = e.inputSource;
+    if (src.hand) {
+      if (down) {
+        const ref = this.h.renderer.xr.getReferenceSpace();
+        if (e.frame && ref) {
+          try {
+            this.readHand(src, e.frame, ref, 0);
+          } catch {
+          }
+        }
+        if (this.tryGrabKnob(src)) return;
+        const hit = this.panelHit(e.frame, src);
+        if (hit) {
+          this.pressedButton.set(src, hit);
+          this.pressPanel(hit, true);
+        }
+      } else {
+        if (this.releaseKnob(src)) return;
+        const b = this.pressedButton.get(src);
+        if (b) {
+          this.pressedButton.delete(src);
+          this.pressPanel(b, false);
+        }
+      }
+      return;
+    }
     if (down) {
       const hit = this.panelHit(e.frame, src);
       if (hit) {
@@ -14847,6 +15257,7 @@ var XRKit = class {
       const side = this.handed(src);
       this.flipping.set(src, side);
       this.h.flipper(side, true);
+      this.pulse(src, 0.6, 20);
     } else {
       const b = this.pressedButton.get(src);
       if (b) {
@@ -14862,6 +15273,7 @@ var XRKit = class {
     }
   }
   onSqueeze(e, down) {
+    if (e.inputSource.hand) return;
     if (this.handed(e.inputSource) === "right") {
       this.launch(down);
     } else if (down) {
@@ -14907,8 +15319,144 @@ var XRKit = class {
       if (edge(BTN.a)) this.launch(true);
       if (release(BTN.a)) this.launch(false);
       if (edge(BTN.b)) this.cycleStance();
-      if (edge(BTN.thumbstick)) this.applyStance(this.stanceIndex);
+      if (edge(BTN.thumbstick)) {
+        this.heightOffsetM = 0;
+        this.applyStance(this.stanceIndex);
+      }
+      if (src.handedness === "left") {
+        const y = gp.axes[3] ?? 0;
+        const tilted = Math.abs(y) > 0.7;
+        if (tilted && !this.stickTilted) {
+          this.heightOffsetM = Math.max(-0.45, Math.min(0.45, this.heightOffsetM + (y < 0 ? 0.05 : -0.05)));
+          this.applyStance(this.stanceIndex);
+        }
+        this.stickTilted = tilted;
+      }
       this.prevButtons.set(src, now);
+    }
+  }
+  softenPoints(on) {
+    if (!on) {
+      for (const [m, o] of this.pointsOrig) {
+        m.size = o.size;
+        m.map = o.map;
+        m.depthWrite = o.depthWrite;
+        m.transparent = o.transparent;
+        m.needsUpdate = true;
+      }
+      this.pointsOrig.clear();
+      return;
+    }
+    if (!this.dotTex) {
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const g = c.getContext("2d");
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, "rgba(255,255,255,1)");
+      grad.addColorStop(0.45, "rgba(255,255,255,0.55)");
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+      this.dotTex = new THREE3.CanvasTexture(c);
+      this.dotTex.colorSpace = THREE3.SRGBColorSpace;
+    }
+    this.h.scene.traverse((o) => {
+      const m = o.isPoints ? o.material : null;
+      if (!m || !m.isPointsMaterial || m.map || this.pointsOrig.has(m)) return;
+      this.pointsOrig.set(m, { size: m.size, map: m.map, depthWrite: m.depthWrite, transparent: m.transparent });
+      m.map = this.dotTex;
+      m.size *= 0.5;
+      m.transparent = true;
+      m.depthWrite = false;
+      m.needsUpdate = true;
+    });
+  }
+  isFlatPicture(b) {
+    const t = b;
+    return !!t && t.isTexture === true && !t.isCubeTexture && t.mapping !== THREE3.EquirectangularReflectionMapping && t.mapping !== THREE3.EquirectangularRefractionMapping;
+  }
+  wrapBackground(on) {
+    const scene = this.h.scene;
+    if (!on) {
+      if (this.bgWall) {
+        scene.remove(this.bgWall);
+        this.roomOrig.delete(this.bgWall);
+        this.bgWall.geometry.dispose();
+        this.bgWall.material.dispose();
+        this.bgWall = null;
+        if (scene.background === this.bgColor) scene.background = this.bgSaved;
+      }
+      return;
+    }
+    if (!this.isFlatPicture(scene.background)) return;
+    const tex = scene.background;
+    const p = this.h.playfield;
+    const len = p.length ?? p.width * 1.7;
+    const toward = (p.towardPlayer ?? new THREE3.Vector3(0, 0, 1)).clone().setY(0).normalize();
+    const img = tex.image;
+    const aspect = img?.width && img?.height ? img.width / img.height : 16 / 9;
+    const radius = len * 2.4;
+    const arc = Math.PI * 1.15;
+    const height = Math.min(radius * 1.6, radius * arc / aspect);
+    const geo = new THREE3.CylinderGeometry(radius, radius, height, 64, 1, true, Math.PI - arc / 2, arc);
+    const uv = geo.getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+    const mat = new THREE3.MeshBasicMaterial({ map: tex, side: THREE3.BackSide, fog: false, depthWrite: false, toneMapped: false });
+    const wall = new THREE3.Mesh(geo, mat);
+    wall.name = "xr-background-wall";
+    wall.renderOrder = -10;
+    const floorY = p.frontCenter.y - (this.h.room?.floorDepth ?? len * 0.2);
+    const centre = p.frontCenter.clone().addScaledVector(toward, -len / 2);
+    wall.position.set(centre.x, floorY + height / 2 - len * 0.15, centre.z);
+    wall.rotation.y = Math.atan2(toward.x, toward.z);
+    scene.add(wall);
+    this.bgWall = wall;
+    this.bgSaved = tex;
+    this.bgColor.copy(this.averageColor(tex));
+    scene.background = this.bgColor;
+  }
+  /** the table may swap its backdrop picture mid-game (a new city): keep it on the wall, not on the face */
+  keepBackgroundWrapped() {
+    const scene = this.h.scene;
+    if (!this.bgWall || scene.background === this.bgColor) return;
+    if (this.isFlatPicture(scene.background)) {
+      this.bgWall.material.map = scene.background;
+      this.bgWall.material.needsUpdate = true;
+      this.bgSaved = scene.background;
+      this.bgColor.copy(this.averageColor(scene.background));
+      scene.background = this.bgColor;
+    }
+  }
+  /** the picture's top edge colour, for the sky above the curved wall */
+  averageColor(tex) {
+    const c = new THREE3.Color(329228);
+    try {
+      const img = tex.image;
+      if (!img || !img.width) return c;
+      const cv = document.createElement("canvas");
+      cv.width = 16;
+      cv.height = 4;
+      const g = cv.getContext("2d");
+      g.drawImage(img, 0, 0, img.width, Math.max(1, img.height * 0.05), 0, 0, 16, 4);
+      const d = g.getImageData(0, 0, 16, 4).data;
+      let r = 0, gg = 0, b = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        r += d[i];
+        gg += d[i + 1];
+        b += d[i + 2];
+      }
+      const n = d.length / 4;
+      c.setRGB(r / n / 255, gg / n / 255, b / n / 255, THREE3.SRGBColorSpace);
+    } catch {
+    }
+    return c;
+  }
+  /** a short buzz on the controller (no-op for hands and runtimes without haptics) */
+  pulse(src, strength, ms) {
+    const act = src.gamepad?.hapticActuators?.[0];
+    try {
+      void act?.pulse?.(strength, ms);
+    } catch {
     }
   }
   // ------------------------------------------------------------------ the panel
@@ -14944,6 +15492,8 @@ var XRKit = class {
     const frame = this.h.renderer.xr.getFrame();
     const ref = this.h.renderer.xr.getReferenceSpace();
     this.pollButtons();
+    this.keepBackgroundWrapped();
+    if (++this.shadowFrame % 4 === 0) this.h.renderer.shadowMap.needsUpdate = true;
     const now = performance.now();
     const dt = Math.min(0.1, Math.max(0, (now - this.lastUpdate) / 1e3));
     this.lastUpdate = now;
@@ -14966,6 +15516,7 @@ var XRKit = class {
       line.visible = false;
       spheres.visible = false;
       if (frame && ref && src.hand) {
+        this.readHand(src, frame, ref, dt);
         let n = 0;
         let tip = null;
         for (const [name, space] of src.hand.entries()) {
@@ -15003,6 +15554,15 @@ var XRKit = class {
       this.rays[i].visible = false;
       this.handSpheres[i].visible = false;
     }
+    for (const src of [...this.handState.keys()]) {
+      if (![...this.session.inputSources].includes(src)) {
+        this.releaseKnob(src);
+        this.handState.delete(src);
+      }
+    }
+    this.updateFlipButtons();
+    this.updateKnob(dt);
+    this.updateShove(dt);
     if (hover !== this.hover) {
       this.hover = hover;
       this.lastHudKey = "";
@@ -15038,7 +15598,7 @@ var XRKit = class {
   }
   drawPanel() {
     const hud = this.h.hud();
-    const key = JSON.stringify(hud) + this.hover + this.stanceIndex;
+    const key = JSON.stringify(hud) + this.hover + this.stanceIndex + (this.handState.size > 0);
     if (key === this.lastHudKey) return;
     this.lastHudKey = key;
     const c = this.panelCtx;
@@ -15108,7 +15668,8 @@ var XRKit = class {
     }
     c.fillStyle = "rgba(207,230,255,0.75)";
     c.font = `500 24px ${body}`;
-    c.fillText(`VIEW: ${this.stanceName.toUpperCase()}   TRIGGERS / PINCH: FLIP   GRIPS: LAUNCH, NUDGE`, 44, H - 40);
+    const help = this.handState.size ? "HANDS: PRESS SIDE BUTTONS \xB7 PULL THE KNOB \xB7 PALM-PUSH TO NUDGE" : "TRIGGERS: FLIP   RIGHT GRIP: LAUNCH   LEFT GRIP: NUDGE";
+    c.fillText(this.fit(c, `VIEW: ${this.stanceName.toUpperCase()}   ${help}`, W - 88), 44, H - 40);
     this.panelTex.needsUpdate = true;
   }
   fit(c, t, w) {
@@ -15127,6 +15688,10 @@ var XRKit = class {
     c.closePath();
   }
 };
+_XRKit.SESSION_INIT = { optionalFeatures: ["local-floor", "hand-tracking"] };
+_XRKit.TIP_JOINTS = ["thumb-tip", "index-finger-tip", "middle-finger-tip", "ring-finger-tip"];
+_XRKit.PULL_M = 0.1;
+var XRKit = _XRKit;
 
 // tables-src/prismatic/src/main.ts
 import * as THREE4 from "three";
@@ -15242,6 +15807,18 @@ var PrismaticPinballApp = class {
       plunger: (down) => {
         if (this.engine.screen === "playing") this.engine.setPlungerCharge(down);
       },
+      // hand plunger: the knob's pull is the table's own plunger pull (its skill-shot sweet spot included)
+      plungerPull: (pull) => {
+        if (this.engine.screen !== "playing" || !this.engine.balls.some((b) => b.inPlunger)) return;
+        this.engine.plungerCharging = false;
+        this.engine.plungerPull = pull === null ? 0 : Math.max(0.16, pull);
+      },
+      plungerFire: (power) => {
+        if (this.engine.screen !== "playing") return;
+        this.engine.plungerCharging = false;
+        this.engine.plungerPull = Math.max(0.16, power);
+        this.engine.releasePlunger();
+      },
       nudge: () => this.engine.nudgeTable(),
       start: (players) => {
         if (this.engine.screen !== "playing") this.startNewGame(players);
@@ -15264,7 +15841,7 @@ var PrismaticPinballApp = class {
             { text: `WIZARD ${t.wizardProgress}/6 MODES${t.wizardModeReady ? "  READY" : ""}`, color: "#ff6fd3" }
           ] : [
             { text: e.screen === "gameover" ? "GAME OVER" : "ART & DESIGN BY EVO", color: "#ffd400" },
-            { text: "PULL A TRIGGER OR PINCH ON START", color: "#cfe6ff" },
+            { text: "START: PANEL, A BUTTON OR PULL THE KNOB", color: "#cfe6ff" },
             { text: "B / Y: SWITCH VIEW", color: "#cfe6ff" }
           ],
           message: pop

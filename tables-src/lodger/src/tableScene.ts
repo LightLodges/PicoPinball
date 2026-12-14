@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { XRKit } from '../../xrkit/xrkit';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -8852,11 +8853,22 @@ export class TableScene {
     // Smoothly update zoom, pan, preset, or opening-screen tour camera
     this.updateCameraTransform(dt, state);
 
+    if (this.xr?.active) {
+      this.xr.update();
+      this.xr.render();
+      return;
+    }
     try {
       this.composer.render();
     } catch {
       this.renderer.render(this.scene, this.camera);
     }
+  }
+
+  /** the WebXR kit, when the table runs in a headset (see tables-src/xrkit) */
+  public xr: XRKit | null = null;
+  public get tableRoot(): THREE.Group {
+    return this.tableGroup;
   }
 
   private updateElectricArc(): void {

@@ -49,6 +49,7 @@ import {
 } from './platform';
 import { STORY_ELEMENTS, STORY_TOTAL, type StoryTrigger } from './storyElements';
 import { TableScene, TOUR_STOPS } from './tableScene';
+import { XRKit } from '../../xrkit/xrkit';
 import type {
   ActiveMode,
   BallEntity,
@@ -213,7 +214,84 @@ class LodgerPinball {
     this.hud.update(this.state, true);
     this.scene3D.syncAndRender(0, this.state);
 
-    requestAnimationFrame((t) => this.loop(t));
+    this.setUpXR();
+    // setAnimationLoop runs on the page's frames and, in a headset, on the headset's frames
+    this.scene3D.renderer.setAnimationLoop((t) => this.loop(t));
+  }
+
+  /** VR: the shared XR kit (tables-src/xrkit) with Lodger's diorama machine, valley, controls and score panel. */
+  private setUpXR(): void {
+    const s3 = this.scene3D;
+    const MACHINE_W = 26.55; // the cedar skirt's outer width
+    this.scene3D.xr = new XRKit({
+      renderer: s3.renderer,
+      scene: s3.scene,
+      playfield: { frontCenter: new THREE.Vector3(0, 0, 15.22), width: 14.4, length: 36.4, cabinetWidth: MACHINE_W },
+      room: {
+        floorDepth: 1.35, // the valley floor
+        table: s3.tableRoot,
+        // cedar legs under the diorama's ground block, down to the valley floor
+        stand: { topY: -0.75, corners: [[-12.2, -20.6], [12.2, -20.6], [-12.2, 14.4], [12.2, 14.4]], legSize: 0.9, legColor: 0x3b281c },
+      },
+      stances: [
+        { name: 'Cabinet', playfieldWidthM: 0.5, frontHeightM: 0.9, standM: 0.24 },
+        { name: 'Tabletop', playfieldWidthM: 1.1, frontHeightM: 0.82, standM: 0.35 },
+        { name: 'Overlook', playfieldWidthM: 1.6, frontHeightM: 0.5, standM: 0.2 },
+      ],
+      flipper: (side, down) => {
+        if (down) this.safeUnlockAudio();
+        this.setFlipperSide(side, down);
+      },
+      plunger: (down) => {
+        if (this.state.screen !== 'playing') return;
+        if (down) this.plungerHeld = true;
+        else if (this.plungerHeld) this.releasePlunger();
+      },
+      // hand plunger: the knob's pull sets the launch power (a soft pull rolls to the diner, like a tap)
+      plungerPull: (pull) => {
+        if (this.state.screen !== 'playing' || this.plungerHeld) return;
+        this.state.plungerCharge = pull ?? 0;
+      },
+      plungerFire: (power) => {
+        if (this.state.screen !== 'playing') return;
+        this.state.plungerCharge = power;
+        this.plungerHoldDuration = 1;
+        this.releasePlunger();
+      },
+      nudge: () => this.nudgeTable(0, -1),
+      start: () => {
+        if (this.state.screen === 'playing') return;
+        this.safeUnlockAudio();
+        this.state.howToPlayOpen = false;
+        this.state.creditsOpen = false;
+        this.startGame();
+      },
+      hud: () => {
+        const st = this.state;
+        const playing = st.screen === 'playing';
+        return {
+          title: 'LODGER',
+          score: st.score.toLocaleString('en-US'),
+          accent: '#e8c46a',
+          playing,
+          lines: playing
+            ? [
+                { text: `BALL ${st.ballNumber}   COFFEE ${st.coffeeMultiplier}X`, color: '#e8c46a' },
+                { text: `SAPPHIRE CLUES ${st.sapphireClues}/21`, color: '#7fd6ff' },
+                { text: st.dmdTitle.toUpperCase(), color: '#ff7a7a' },
+                { text: st.dmdSubtitle.toUpperCase(), color: '#d9c8ff' },
+              ]
+            : [
+                { text: st.screen === 'gameover' ? 'GAME OVER' : 'ART & DESIGN BY EVO', color: '#e8c46a' },
+                { text: 'START: PANEL, A BUTTON OR PULL THE KNOB', color: '#f2ead8' },
+                { text: 'B / Y: SWITCH VIEW', color: '#f2ead8' },
+              ],
+          message: st.calloutTimer > 0 ? st.calloutTitle : '',
+        };
+      },
+      onActiveChange: (active) => document.body.classList.toggle('in-xr', active),
+      fonts: { display: 'Spectral, Georgia, serif', body: 'SpaceMono, ui-monospace, monospace' },
+    });
   }
 
   private getTownTargetCount(): number {
@@ -4510,7 +4588,6 @@ class LodgerPinball {
   }
 
   private loop(time: number): void {
-    requestAnimationFrame((t) => this.loop(t));
     this.timer.update(time);
     const dt = Math.max(0, Math.min(0.05, this.timer.getDelta()));
 

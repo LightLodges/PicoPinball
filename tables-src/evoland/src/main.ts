@@ -780,6 +780,20 @@ async function bootstrap(): Promise<void> {
           physics.launchPlunger();
         }
       },
+      // hand plunger: the knob's pull sets the launch power
+      plungerPull: (pull) => {
+        if (physics.screen !== 'playing' || physics.plungerHeld) return;
+        physics.plungerCharge = pull ?? 0;
+      },
+      plungerFire: (power) => {
+        if (pinballScene.isIntroActive()) {
+          skipIntro();
+          return;
+        }
+        if (physics.screen !== 'playing') return;
+        physics.plungerHeld = false;
+        physics.launchPlunger(power);
+      },
       nudge: () => physics.nudge((Math.random() - 0.5) * 0.8, -1),
       start: () => {
         if (physics.screen !== 'playing') startGame(true);
@@ -802,7 +816,7 @@ async function bootstrap(): Promise<void> {
               ]
             : [
                 { text: s.screen === 'gameover' ? 'GAME OVER' : 'ART & DESIGN BY EVO', color: '#fde68a' },
-                { text: 'PULL A TRIGGER OR PINCH ON START', color: '#e0f2fe' },
+                { text: 'START: PANEL, A BUTTON OR PULL THE KNOB', color: '#e0f2fe' },
                 { text: 'B / Y: SWITCH VIEW', color: '#e0f2fe' },
               ],
           message: s.lastCallout,

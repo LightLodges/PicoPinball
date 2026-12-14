@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { XRKit } from '../../xrkit/xrkit';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -6913,6 +6914,21 @@ export class PinballTable3D {
     }
     this.updateCameraPose(shakeX, shakeY, dt);
 
+    if (this.xr?.active) {
+      this.xr.update();
+      this.xr.render();
+      return;
+    }
     this.composer.render();
   }
+
+  // ------------------------------------------------------------------ VR (tables-src/xrkit)
+  /** the WebXR kit, when the table runs in a headset */
+  public xr: XRKit | null = null;
+  public get tableRoot(): THREE.Group {
+    return this.tableGroup;
+  }
+  /** playfield size and front edge, world units */
+  public static readonly PLAYFIELD = { width: TABLE_W_3D, length: TABLE_H_3D, slope: 0.085 };
+
 }

@@ -155,6 +155,18 @@ class PrismaticPinballApp {
       plunger: (down) => {
         if (this.engine.screen === 'playing') this.engine.setPlungerCharge(down);
       },
+      // hand plunger: the knob's pull is the table's own plunger pull (its skill-shot sweet spot included)
+      plungerPull: (pull) => {
+        if (this.engine.screen !== 'playing' || !this.engine.balls.some((b) => b.inPlunger)) return;
+        this.engine.plungerCharging = false;
+        this.engine.plungerPull = pull === null ? 0 : Math.max(0.16, pull);
+      },
+      plungerFire: (power) => {
+        if (this.engine.screen !== 'playing') return;
+        this.engine.plungerCharging = false;
+        this.engine.plungerPull = Math.max(0.16, power);
+        this.engine.releasePlunger();
+      },
       nudge: () => this.engine.nudgeTable(),
       start: (players) => {
         if (this.engine.screen !== 'playing') this.startNewGame(players);
@@ -180,7 +192,7 @@ class PrismaticPinballApp {
                 ]
               : [
                   { text: e.screen === 'gameover' ? 'GAME OVER' : 'ART & DESIGN BY EVO', color: '#ffd400' },
-                  { text: 'PULL A TRIGGER OR PINCH ON START', color: '#cfe6ff' },
+                  { text: 'START: PANEL, A BUTTON OR PULL THE KNOB', color: '#cfe6ff' },
                   { text: 'B / Y: SWITCH VIEW', color: '#cfe6ff' },
                 ],
           message: pop,

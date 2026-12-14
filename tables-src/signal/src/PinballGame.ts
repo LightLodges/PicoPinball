@@ -8,6 +8,7 @@ import {
   SKILLSHOT_TARGET_LANE_ID,
 } from './physics';
 import { PinballTable3D } from './PinballTable3D';
+import { XRKit } from '../../xrkit/xrkit';
 import { DEFAULT_SAVE, loadSaveData, persistSaveData, registerAutoSave } from './platform';
 import {
   COMMUNITY_FRIDGE_POS,
@@ -3461,17 +3462,117 @@ export class PinballGame {
 
   private startLoop(): void {
     const tick = (now: number) => {
-      this.rafId = requestAnimationFrame(tick);
       this.timer.update(now);
       const dt = Math.min(this.timer.getDelta(), 0.05);
       this.stepSimulation(dt);
       this.table3d.syncAndRender(dt, this.physicsEngine, this.getRenderContext());
     };
-    this.rafId = requestAnimationFrame(tick);
+    this.setUpXR();
+    // setAnimationLoop runs on the page's frames and, in a headset, on the headset's frames
+    this.table3d.renderer.setAnimationLoop(tick);
+  }
+
+  /** VR: the shared XR kit (tables-src/xrkit) with SIGNAL's playfield, street, controls and score panel. */
+  private setUpXR(): void {
+    const t3 = this.table3d;
+    const pf = PinballTable3D.PLAYFIELD;
+    const half = pf.length / 2;
+    const frontCenter = new THREE.Vector3(0, -half * Math.sin(pf.slope), half * Math.cos(pf.slope));
+    const floorY = -4.4;
+    const outerW = pf.width + 1.1;
+    t3.xr = new XRKit({
+      renderer: t3.renderer,
+      scene: t3.scene,
+      playfield: { frontCenter, width: pf.width, length: pf.length, cabinetWidth: outerW },
+      room: {
+        floorDepth: frontCenter.y - floorY,
+        table: t3.tableRoot,
+        // the city sits on one dark street-level plinth down to your floor, so no building floats in the air
+        stand: { topY: -0.3, corners: [], floorColor: 0x1a1a1f, slab: { topY: -0.3, color: 0x2a2423 } },
+      },
+      stances: [
+        { name: 'Cabinet', playfieldWidthM: 0.52, frontHeightM: 0.9, standM: 0.24 },
+        { name: 'Tabletop', playfieldWidthM: 1.5, frontHeightM: 0.82, standM: 0.35 },
+        { name: 'Overlook', playfieldWidthM: 2.2, frontHeightM: 0.5, standM: 0.2 },
+      ],
+      flipper: (side, down) => {
+        if (down) {
+          this.audio.unlockAndStartBgm();
+          this.voiceover.unlock();
+        }
+        if (this.introActive) return;
+        this.pressFlipper(side, down);
+      },
+      plunger: (down) => {
+        if (this.introActive) {
+          if (down) this.skipStoryIntro();
+          return;
+        }
+        if (this.screenState !== 'playing') return;
+        if (down) {
+          if (this.physicsEngine.hasBallInShooter()) this.physicsEngine.plungerCharging = true;
+        } else {
+          this.physicsEngine.releasePlunger();
+        }
+      },
+      // hand plunger: the knob's pull sets the launch power (the skill-shot sweet spot included)
+      plungerPull: (pull) => {
+        if (this.screenState !== 'playing' || !this.physicsEngine.hasBallInShooter()) return;
+        this.physicsEngine.plungerCharging = false;
+        this.physicsEngine.plungerCharge = pull ?? 0;
+      },
+      plungerFire: (power) => {
+        if (this.introActive) {
+          this.skipStoryIntro();
+          return;
+        }
+        if (this.screenState !== 'playing') return;
+        this.physicsEngine.releasePlunger(power);
+      },
+      nudge: () => this.triggerNudge(),
+      start: () => {
+        if (this.screenState === 'playing') return;
+        this.audio.unlockAndStartBgm();
+        this.voiceover.unlock();
+        if (this.screenState === 'gameover') this.commitHighScore();
+        this.startNewGame(false);
+      },
+      hud: () => {
+        const city = this.getCurrentCity();
+        const playing = this.screenState === 'playing';
+        const done = this.completedCities.has(city.id);
+        return {
+          title: 'SIGNAL',
+          score: this.score.toLocaleString('en-US'),
+          accent: '#ff4fd8',
+          playing,
+          lines: playing
+            ? [
+                { text: `BALL ${this.ballNumber}/${this.maxBalls}   ${this.multiplier}X`, color: '#ffd23f' },
+                { text: `${city.name.toUpperCase()}  ${this.cityIndex + 1}/${CITIES.length}`, color: '#5ef2ff' },
+                {
+                  text: `${city.challengeName.toUpperCase()} ${done ? 'CLEAR' : `${this.challengeProgress}/${city.challengeGoal}`}`,
+                  color: '#9dff5e',
+                },
+                { text: `CITIES CLEARED ${this.completedCities.size}/${CITIES.length}`, color: '#ff8ad8' },
+              ]
+            : [
+                { text: this.screenState === 'gameover' ? 'GAME OVER' : 'ART & DESIGN BY EVO', color: '#ffd23f' },
+                { text: 'START: PANEL, A BUTTON OR PULL THE KNOB', color: '#e6e6ff' },
+                { text: 'B / Y: SWITCH VIEW', color: '#e6e6ff' },
+              ],
+          message: this.calloutTimer > 0 ? (this.elCalloutTitle.textContent ?? '') : '',
+        };
+      },
+      onActiveChange: (active) => {
+        document.body.classList.toggle('in-xr', active);
+      },
+      fonts: { display: 'Audiowide, system-ui, sans-serif', body: 'ChakraPetch, system-ui, sans-serif' },
+    });
   }
 
   public dispose(): void {
-    cancelAnimationFrame(this.rafId);
+    this.table3d.renderer.setAnimationLoop(null);
     this.audio.dispose();
     this.voiceover.stop();
     window.removeEventListener('resize', this.resizeHandler);

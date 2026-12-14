@@ -144,41 +144,29 @@ art and 3D design of the Pillowfort builds. See `tools/vpx/README.md`.
 ## How play works
 
 Tables open full-screen in an overlay with a **Back to Arcade** button. They are the original Pillowfort three.js pages, with three.js 0.186.1 and Rapier 0.21.0 stored locally in `public/vendor/` instead of loaded from a CDN.
-In VR, choosing a live table leaves the arcade's headset session and opens the table; press **Enter VR** on the table to play it in the headset.
+In VR, choosing a live pinball table leaves the arcade's headset session and opens the table full-page with a big **Enter VR** prompt (on Quest the browser can also offer the session by itself); one pinch or tap puts you back in the headset at the table. A **◀ ARCADE** button on the table page leads back. Other games still open flat inside the arcade. In the arcade itself, hands can point and pinch, or press a cabinet's START button, the jukebox and the world doors with a fingertip.
 
-## VR pinball (all three tables)
+## VR pinball (all four tables)
 
-`public/xr/pinball-xr.js` is one shared VR layer that loads beside each table's own bundle. It does not change the game code:
-it captures the table's renderer, runs the table's frame loop inside the WebXR session, renders without bloom in the headset,
-and turns controller and hand input into the controls each table already reads. Each table's settings are a
-`window.PINBALL_XR` block in `public/tables/<id>/index.html`.
+Every table builds the shared WebXR kit (`tables-src/xrkit/xrkit.ts`) into its own bundle; the web and phone versions look and play as before. Details and build commands: `tables-src/README.md`.
 
-**Views** (B / Y, or a left middle-finger pinch, to switch; each switch fades through black):
-
-| Evoland | SIGNAL | Lodger Pinball |
-|---|---|---|
-| Arcade stance (real size) | Arcade stance (real size) | Arcade stance (real size) |
-| Full table | Close-up | Full table |
-| Giant table | Wide city | Low tilt |
-| Overhead | Overhead | Overhead |
-| | Giant table | Giant table |
-
-Views come from each table's own Pillowfort camera presets, held still in VR: no ball-follow camera and no camera shake in the headset.
+**Views** (B / Y or the panel's VIEW button; each switch fades through black): **Cabinet** (a real-size machine you stand at), **Tabletop** (a big table) and **Overlook** (bigger and lower). The player never moves on their own, and the room scales around the table so its floor stays at your real floor.
 
 **Controls**
 
-| | Controllers | Hand tracking |
+| | Controllers | Hand tracking (Quest, Pico) |
 |---|---|---|
-| Flippers | Left / right trigger or grip (with a haptic tick) | Left / right thumb-index pinch |
-| Start, launch | A or X, or pull the right stick back and release | Right thumb-middle pinch, release to launch |
-| Change view | B or Y | Left thumb-middle pinch |
-| Nudge | Click a stick, or a quick shove (Lodger: shove left / right for side nudges) | A quick shove of either hand |
-| Height | Left stick up / down in 5 cm steps | |
+| Flippers | Left / right trigger (haptic tick) | Press the flipper buttons on the cabinet sides with a fingertip |
+| Launch | Right grip, or A / X (hold and release) | Pinch the plunger knob at the front right, pull it toward you, let go; the pull sets the power |
+| Nudge | Left grip | Shove the cabinet's front with an open palm (tilt warnings still apply) |
+| Start | A / X, or the panel | Pull the knob, or pinch / poke the panel's START |
+| View, exit | B / Y, or the panel | Pinch or poke the panel |
+| Table height | Left stick up / down in 5 cm steps; stick press resets | |
 
-A floating panel shows the score, the ball, the current view and these controls. Hand and controller poses are read on the device only, to drive input.
+On the Tabletop and Overlook views the table is too wide to reach both sides, so the flipper buttons and the knob stand on a small console at hand height in front of you. A floating panel beside the table shows the score, ball and goals. Hand and controller poses are read on the device only, to drive input.
 
-Tested in the IWER headset emulator (Quest 3 profile): all three tables enter VR, start, launch, flip, score and switch views.
-**Not yet tested on a Pico or Quest headset**; frame rate and the giant-scale views need a real device check.
+Tested in the IWER headset emulator (Quest 3 profile) with controllers and with hands: all four tables enter VR, start, launch, flip, score and switch views; hands press both side buttons, pull the knob to launch and shove to nudge.
+**Not yet tested on a Pico or Quest headset**; frame rate, hand-button timing and the bigger views need a real device check.
 
 ## Multiplayer presence
 
