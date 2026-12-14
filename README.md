@@ -126,6 +126,16 @@ scene, captured once per city, so the city around the cabinet changes city by ci
 and the Robins. The crew are Robin; the villain is the Sheriff. Builder: `tables-src/signal/vpx/build_vpz.py`, rules:
 `tables-src/signal/vpx/script.vbs`, details: `tables-src/signal/vpx/README.md`.
 
+## PRISMATIC for Visual Pinball X 10.9
+
+`public/vpx-tables/PRISMATIC.vpz` is PRISMATIC as a Visual Pinball X 10.9 table, built from the Pillowfort table's own
+3D scene. Evo's 8 artworks and 6 style filters drive the playfield, backglass, art blades and backdrop: each mode
+switches the art, and attract mode remixes it. The web HUD becomes LED glyph panels on the backbox, the playfield and
+two cabinet LED walls. Video mode, secrets, 2P Versus and the Tycoon shop are in. Builder:
+`tables-src/prismatic/vpx/build_vpz.py`, rules: `tables-src/prismatic/vpx/script.vbs`, details:
+`tables-src/prismatic/vpx/README.md`. The web table itself is `public/tables/prismatic/` (source in
+`tables-src/prismatic/`).
+
 ## From Pillowfort to VPX: the tools
 
 `tools/vpx/` captures a web table's live three.js scene and turns it into VPX primitives, so the VPX tables keep the

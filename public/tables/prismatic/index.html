@@ -1,0 +1,2184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="pillowfort:mobile-ready" content="portrait">
+  <title>PRISMATIC — 3D Virtual Pinball</title>
+  <script src="https://www.gstatic.com/pillowfort/storage/v1.js" crossorigin="anonymous"></script>
+  <script type="importmap">
+  {"imports": {
+    "three": "../../vendor/three/build/three.module.js",
+    "three/addons/": "../../vendor/three/addons/",
+    "@dimforge/rapier3d-compat": "../../vendor/rapier/rapier.mjs"
+  }}
+  </script>
+  <style>
+    @font-face {
+      font-family: 'Audiowide';
+      src: url('assets/fonts/Audiowide-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'ChakraPetch';
+      src: url('assets/fonts/ChakraPetch-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'ChakraPetch';
+      src: url('assets/fonts/ChakraPetch-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'SpaceMono';
+      src: url('assets/fonts/SpaceMono-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --prism-accent: #ffd400;
+      --prism-cyan: #00e5ff;
+      --prism-magenta: #ff2e93;
+      --prism-lime: #39ff14;
+      --prism-orange: #ff7b00;
+      --bg-deep: #06070d;
+      --panel-bg: rgba(9, 11, 22, 0.9);
+      --border-soft: rgba(255, 255, 255, 0.16);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: #f8fafc;
+      font-family: 'ChakraPetch', sans-serif;
+    }
+
+    #cabinet-bg {
+      position: fixed;
+      inset: 0;
+      background-size: cover;
+      background-position: center;
+      filter: blur(12px) saturate(1.3) brightness(0.26);
+      transform: scale(1.08);
+      z-index: 0;
+      opacity: calc(1 - var(--clear-table, 0));
+      transition: background-image 0.5s ease, opacity 0.6s ease;
+    }
+
+    .rainbow-strip {
+      height: 4px;
+      width: 100%;
+      background: linear-gradient(90deg, #ff1744, #ff7b00, #ffd400, #39ff14, #00e5ff, #7c4dff, #ff2e93);
+    }
+
+    /* Main Desktop 3-Column Arcade Cabinet */
+    #arcade-shell {
+      position: relative;
+      z-index: 1;
+      width: 100vw;
+      height: 100dvh;
+      display: grid;
+      grid-template-columns: minmax(220px, 260px) 1fr minmax(215px, 250px);
+      justify-content: stretch;
+      align-items: stretch;
+      gap: 10px;
+      padding: 10px 12px;
+    }
+
+    .cabinet-panel {
+      background: var(--panel-bg);
+      border: 1.5px solid var(--border-soft);
+      border-top: 3px solid var(--prism-accent);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px;
+      overflow-y: auto;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+      opacity: calc(1 - var(--clear-table, 0) * 0.92);
+      transition: opacity 0.5s ease;
+    }
+
+    body.clear-table-active .cabinet-panel:hover {
+      opacity: 0.94;
+    }
+
+    /* Backglass Column */
+    .backglass-frame {
+      position: relative;
+      width: 100%;
+      height: 108px;
+      min-height: 96px;
+      flex-shrink: 0;
+      border: 2px solid rgba(255, 255, 255, 0.36);
+      overflow: hidden;
+      background-color: #090d1a;
+      background-size: cover;
+      background-position: center;
+    }
+    .backglass-frame img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      opacity: 1;
+      z-index: 0;
+    }
+    .left-poster-frame {
+      position: relative;
+      width: 100%;
+      height: 60px;
+      min-height: 54px;
+      flex: 0 0 auto;
+      flex-shrink: 0;
+      border: 1.5px solid rgba(255, 212, 0, 0.48);
+      overflow: hidden;
+      background-color: #090d1a;
+      background-size: cover;
+      background-position: center;
+    }
+    .left-poster-frame img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+      display: block;
+      opacity: 1;
+      z-index: 0;
+    }
+    .right-art-frame {
+      position: relative;
+      width: 100%;
+      height: 104px;
+      min-height: 92px;
+      flex: 0 0 auto;
+      flex-shrink: 0;
+      border: 1.5px solid rgba(0, 229, 255, 0.48);
+      overflow: hidden;
+      background-color: #090d1a;
+      background-size: cover;
+      background-position: center;
+    }
+    .art-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 0;
+      pointer-events: none;
+    }
+    .backglass-frame img,
+    .left-poster-frame img,
+    .right-art-frame img,
+    .menu-art-banner img,
+    .drawer-art-banner img,
+    .remix-preview-card img,
+    .title-art-btn img,
+    .art-thumb img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+      display: block;
+      opacity: 1;
+      z-index: 0;
+    }
+    .right-art-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(6,7,14,0.0) 52%, rgba(6,7,14,0.78) 100%);
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding: 6px 8px;
+    }
+    .right-mode-badge {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      color: #39ff14;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.95);
+    }
+    .city-thumb {
+      width: 44px;
+      height: 36px;
+      object-fit: cover;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      flex-shrink: 0;
+      display: block;
+    }
+    .menu-art-banner {
+      position: relative;
+      width: 100%;
+      height: 156px;
+      flex-shrink: 0;
+      overflow: hidden;
+      border-bottom: 2px solid rgba(255, 255, 255, 0.25);
+      background: #090d1a;
+      background-size: cover;
+      background-position: center;
+    }
+    .menu-art-banner::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background: linear-gradient(180deg, rgba(6,8,18,0.02) 0%, rgba(6,8,18,0.48) 100%);
+      pointer-events: none;
+    }
+    .title-art-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .title-art-btn {
+      position: relative;
+      padding: 0;
+      border: 1.5px solid rgba(255, 255, 255, 0.34);
+      background: #0d1326;
+      height: 44px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .title-art-btn:hover {
+      border-color: var(--prism-cyan);
+      transform: translateY(-1px);
+    }
+    .title-art-btn.selected {
+      border-color: var(--prism-lime);
+      box-shadow: 0 0 10px rgba(57, 255, 20, 0.55);
+    }
+    .title-art-btn img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      opacity: 1;
+    }
+    .drawer-art-banner {
+      position: relative;
+      width: 100%;
+      height: 96px;
+      flex-shrink: 0;
+      overflow: hidden;
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      background: #090d1a;
+      background-size: cover;
+      background-position: center;
+    }
+    .drawer-art-banner img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      opacity: 1;
+    }
+    .remix-preview-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .remix-preview-card {
+      position: relative;
+      height: 82px;
+      border: 1.5px solid rgba(0, 229, 255, 0.42);
+      overflow: hidden;
+      background: #090d1a;
+    }
+    .remix-preview-card img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .remix-preview-card span {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 4px 7px;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 10px;
+      color: #ffffff;
+      background: linear-gradient(180deg, rgba(6,8,18,0.0) 0%, rgba(6,8,18,0.86) 100%);
+      text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+    }
+    .led-cell.lock-led.lit {
+      background: #39ff14;
+      color: #04060b;
+      border-color: #ffffff;
+      box-shadow: 0 0 12px #39ff14;
+    }
+    .led-cell.quad-led.lit {
+      background: linear-gradient(135deg, #ff2e93, #ffd400);
+      color: #04060b;
+      border-color: #ffffff;
+      box-shadow: 0 0 14px #ff2e93;
+    }
+    .lock-hint {
+      font-size: 10px;
+      color: #cbd5e1;
+      line-height: 1.3;
+      text-align: center;
+      background: rgba(0, 229, 255, 0.08);
+      border: 1px solid rgba(0, 229, 255, 0.25);
+      padding: 4px 6px;
+    }
+    .prismatic-fill {
+      height: 100%;
+      width: 25%;
+      background: linear-gradient(90deg, #7c4dff, #ff2e93, #ffd400);
+      transition: width 0.15s ease;
+    }
+    .prismatic-fill.charged {
+      background: linear-gradient(90deg, #ff1744, #ffd400, #39ff14, #00e5ff, #ff2e93);
+      box-shadow: 0 0 14px #ff2e93;
+    }
+    .wizard-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #ff2e93, #ffd400, #00e5ff);
+      transition: width 0.2s ease;
+    }
+    .wizard-fill.active {
+      background: linear-gradient(90deg, #ff2e93, #00e5ff, #ffd400, #ff2e93);
+      box-shadow: 0 0 14px #ff2e93;
+    }
+    .post-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .post-pill {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 10px;
+      text-align: center;
+      padding: 4px 6px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.04);
+      color: #64748b;
+    }
+    .post-pill.up {
+      border-color: #39ff14;
+      background: rgba(57, 255, 20, 0.16);
+      color: #39ff14;
+      box-shadow: 0 0 8px rgba(57, 255, 20, 0.35);
+    }
+    .mode-pill-btn.completed {
+      border-color: #ffd400;
+      box-shadow: inset 0 0 8px rgba(255, 212, 0, 0.35);
+    }
+    .cab-btn.prismatic.ready {
+      background: linear-gradient(90deg, #ff2e93, #ff7b00, #ffd400);
+      color: #04060b;
+      border-color: #ffffff;
+      box-shadow: 0 0 14px rgba(255, 46, 147, 0.65);
+    }
+    .backglass-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background: linear-gradient(180deg, rgba(6,7,14,0.06) 0%, rgba(6,7,14,0.78) 100%);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 8px 10px;
+    }
+    .backglass-title {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      color: #ffffff;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+    }
+    .cc-by-tag {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--prism-accent);
+      letter-spacing: 0.05em;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+    }
+
+    /* Backglass E-V-O Printout */
+    .evo-printout {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #04050a;
+      border: 1px solid rgba(255,255,255,0.2);
+      padding: 6px 10px;
+    }
+    .evo-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #94a3b8;
+      letter-spacing: 0.08em;
+    }
+    .evo-bulbs {
+      display: flex;
+      gap: 6px;
+    }
+    .evo-bulb {
+      width: 28px;
+      height: 26px;
+      display: grid;
+      place-items: center;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.35);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.04);
+      transition: all 0.15s ease;
+    }
+    .evo-bulb.lit {
+      color: #04060b;
+      background: var(--prism-lime);
+      border-color: #ffffff;
+      box-shadow: 0 0 12px var(--prism-lime);
+    }
+
+    /* Scoreboards */
+    .score-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .score-card {
+      background: #04060d;
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      padding: 7px 8px;
+    }
+    .score-card.active-turn {
+      border-color: var(--prism-cyan);
+      box-shadow: inset 0 0 10px rgba(0, 229, 255, 0.2);
+    }
+    .score-card.dimmed {
+      opacity: 0.42;
+    }
+    .score-card small {
+      display: block;
+      font-size: 10px;
+      color: #94a3b8;
+      letter-spacing: 0.08em;
+    }
+    .score-card strong {
+      font-family: 'SpaceMono', monospace;
+      font-size: 17px;
+      color: #ffffff;
+    }
+
+    /* Adjacent Score Additions Feed (next to table, never over playfield) */
+    .score-feed-box {
+      background: #04060d;
+      border: 1px solid rgba(0, 229, 255, 0.28);
+      border-left: 3px solid var(--prism-cyan);
+      padding: 5px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-height: 70px;
+      flex-shrink: 0;
+    }
+    .score-feed-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 9px;
+      letter-spacing: 0.1em;
+      color: #94a3b8;
+    }
+    .score-feed-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      overflow: hidden;
+    }
+    .score-feed-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-size: 10px;
+      line-height: 1.25;
+      padding: 2px 4px;
+      background: rgba(255, 255, 255, 0.03);
+      border-left: 2px solid var(--sf-c, #00e5ff);
+    }
+    .score-feed-row.newest {
+      background: rgba(255, 255, 255, 0.09);
+      animation: scorePopIn 0.22s ease-out;
+    }
+    .score-feed-row.faded {
+      opacity: 0.6;
+    }
+    .score-feed-label {
+      color: #e2e8f0;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 122px;
+    }
+    .score-feed-pts {
+      font-family: 'SpaceMono', monospace;
+      font-weight: 700;
+      font-size: 11px;
+      color: var(--sf-c, #ffd400);
+      flex-shrink: 0;
+    }
+    .score-feed-empty {
+      font-family: 'SpaceMono', monospace;
+      font-size: 10px;
+      color: #64748b;
+      padding: 6px 2px;
+      text-align: center;
+    }
+    @keyframes scorePopIn {
+      from {
+        opacity: 0.2;
+        transform: translateX(-6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    /* Sidebar-Only Scientific Optics / Light-Art Telemetry Card */
+    .science-card {
+      background: linear-gradient(135deg, rgba(6, 12, 28, 0.96) 0%, rgba(12, 18, 38, 0.92) 100%);
+      border: 1.5px solid rgba(0, 229, 255, 0.34);
+      padding: 6px 7px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .science-card.active {
+      border-color: var(--sci-c, #00e5ff);
+      box-shadow: 0 0 12px rgba(0, 229, 255, 0.28);
+    }
+    .science-diagram {
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+      background: rgba(4, 7, 16, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      display: block;
+    }
+    .science-meta {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .science-kicker {
+      font-size: 9px;
+      letter-spacing: 0.1em;
+      color: #64748b;
+      font-weight: 700;
+    }
+    .science-title {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 10.5px;
+      color: var(--sci-c, #00e5ff);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .science-formula {
+      font-family: 'SpaceMono', monospace;
+      font-size: 10px;
+      color: #e0f7ff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mobile-score-delta {
+      font-family: 'SpaceMono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: #39ff14;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+    .mobile-score-delta.visible {
+      opacity: 1;
+    }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .stat-row span { color: #94a3b8; }
+    .stat-row strong { font-family: 'SpaceMono', monospace; color: #ffffff; }
+
+    .city-box {
+      background: rgba(255, 255, 255, 0.04);
+      border-left: 3px solid var(--prism-accent);
+      padding: 7px 9px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .city-box strong {
+      display: block;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 12px;
+      color: #ffffff;
+    }
+    .city-box small {
+      font-size: 11px;
+      color: var(--prism-accent);
+      font-weight: 700;
+    }
+
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      margin-top: auto;
+    }
+    .cab-btn {
+      font-family: 'ChakraPetch', sans-serif;
+      font-weight: 700;
+      font-size: 12px;
+      letter-spacing: 0.05em;
+      padding: 9px 8px;
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      background: rgba(15, 23, 42, 0.85);
+      color: #ffffff;
+      cursor: pointer;
+      text-transform: uppercase;
+      transition: transform 0.1s, border-color 0.15s, background 0.15s;
+    }
+    .cab-btn:hover {
+      border-color: var(--prism-cyan);
+      background: rgba(0, 229, 255, 0.18);
+    }
+    .cab-btn:active { transform: scale(0.97); }
+    .cab-btn.primary {
+      background: linear-gradient(135deg, #ff2e93, #ff7b00);
+      border-color: #ffffff;
+      color: #ffffff;
+    }
+    .cab-btn.accent {
+      border-color: var(--prism-accent);
+      color: var(--prism-accent);
+    }
+
+    /* Center 3D Virtual Pinball Stage */
+    #playfield-stage {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      border: 2px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 0 32px rgba(0, 229, 255, 0.2), 0 0 64px rgba(0, 0, 0, 0.9);
+      background: #05060c;
+    }
+    #pinball-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      background: #05060c;
+    }
+    #hud-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 3;
+    }
+    #howto-prompt {
+      position: absolute;
+      left: 14px;
+      right: 114px;
+      bottom: 14px;
+      margin: 0 auto;
+      z-index: 12;
+      max-width: 490px;
+      max-height: calc(100% - 28px);
+      overflow-y: auto;
+      background: rgba(6, 9, 20, 0.94);
+      border: 1.5px solid var(--prism-cyan);
+      box-shadow: 0 0 26px rgba(0, 229, 255, 0.3), 0 10px 28px rgba(0, 0, 0, 0.78);
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      pointer-events: auto;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    #howto-prompt.hidden {
+      display: none;
+    }
+    .howto-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid rgba(0, 229, 255, 0.28);
+      padding-bottom: 5px;
+    }
+    .howto-head strong {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      color: var(--prism-accent);
+    }
+    .howto-dismiss {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 10px;
+      padding: 4px 10px;
+      background: rgba(0, 229, 255, 0.16);
+      border: 1px solid var(--prism-cyan);
+      color: #ffffff;
+      cursor: pointer;
+    }
+    .howto-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 10px;
+      font-size: 11.5px;
+      color: #e2e8f0;
+      line-height: 1.35;
+    }
+    .howto-grid kbd {
+      background: rgba(255, 255, 255, 0.16);
+      padding: 1px 5px;
+      font-family: 'SpaceMono', monospace;
+      font-size: 10px;
+      color: #ffd400;
+    }
+    .howto-bonuses {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      padding-top: 6px;
+      font-size: 11px;
+      color: #cbd5e1;
+      line-height: 1.35;
+    }
+    .howto-bonus-row {
+      display: flex;
+      gap: 6px;
+      align-items: baseline;
+    }
+    .howto-tag {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 9.5px;
+      letter-spacing: 0.05em;
+      padding: 1px 5px;
+      border-radius: 2px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .howto-tag.gold { background: rgba(255, 212, 0, 0.18); color: #ffd400; border: 1px solid rgba(255, 212, 0, 0.45); }
+    .howto-tag.cyan { background: rgba(0, 229, 255, 0.16); color: #00e5ff; border: 1px solid rgba(0, 229, 255, 0.45); }
+    .howto-tag.lime { background: rgba(57, 255, 20, 0.15); color: #39ff14; border: 1px solid rgba(57, 255, 20, 0.45); }
+    .howto-tag.pink { background: rgba(255, 46, 147, 0.18); color: #ff69b4; border: 1px solid rgba(255, 46, 147, 0.5); }
+
+    /* Right Telemetry Column */
+    .section-head {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      color: var(--prism-cyan);
+      text-transform: uppercase;
+      border-bottom: 1px solid rgba(0, 229, 255, 0.28);
+      padding-bottom: 4px;
+    }
+    .led-bank {
+      display: flex;
+      gap: 4px;
+      justify-content: space-between;
+    }
+    .led-cell {
+      flex: 1;
+      text-align: center;
+      padding: 5px 0;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 13px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: rgba(255, 255, 255, 0.36);
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .led-cell.lit {
+      background: var(--prism-accent);
+      color: #05070e;
+      border-color: #ffffff;
+      box-shadow: 0 0 10px var(--prism-accent);
+    }
+    .led-cell.steel.lit {
+      background: var(--prism-cyan);
+      box-shadow: 0 0 10px var(--prism-cyan);
+    }
+
+    .portal-meter {
+      height: 12px;
+      background: #05070f;
+      border: 1px solid rgba(255,255,255,0.22);
+      overflow: hidden;
+    }
+    .portal-fill {
+      height: 100%;
+      width: 55%;
+      background: linear-gradient(90deg, #00e5ff, #ff2e93);
+      transition: width 0.15s ease;
+    }
+    .portal-fill.charged {
+      background: linear-gradient(90deg, #39ff14, #00e5ff, #ffd400);
+      box-shadow: 0 0 12px #00e5ff;
+    }
+
+    .status-pill {
+      padding: 2px 7px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(255,255,255,0.08);
+      color: #94a3b8;
+    }
+    .status-pill.open {
+      background: rgba(57, 255, 20, 0.22);
+      color: #39ff14;
+      border: 1px solid #39ff14;
+    }
+
+    .vr-stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .vr-stat {
+      background: #04060d;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 6px 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+    }
+    .vr-stat span { color: #94a3b8; font-size: 12px; }
+    .vr-stat strong { font-family: 'SpaceMono', monospace; font-size: 14px; color: #ffffff; }
+
+    .mode-pill-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .mode-pill-btn {
+      position: relative;
+      overflow: hidden;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      padding: 8px 6px;
+      min-height: 36px;
+      background-color: rgba(12, 16, 32, 0.92);
+      background-size: cover;
+      background-position: center;
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      color: #f8fafc;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: transform 0.1s, border-color 0.15s, background 0.15s;
+    }
+    .mode-pill-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(6, 9, 20, 0.42) 0%, rgba(6, 9, 20, 0.78) 100%);
+      z-index: 0;
+      pointer-events: none;
+    }
+    .mode-pill-btn > span {
+      position: relative;
+      z-index: 1;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+    }
+    .mode-pill-btn:hover {
+      border-color: var(--prism-cyan);
+      color: #ffffff;
+    }
+    .mode-pill-btn.active {
+      border-color: var(--mode-c, var(--prism-accent));
+      color: #ffffff;
+      box-shadow: 0 0 12px var(--mode-c, var(--prism-accent));
+    }
+    .mode-pill-btn.active::before {
+      background: linear-gradient(180deg, rgba(6, 9, 20, 0.22) 0%, rgba(6, 9, 20, 0.62) 100%);
+    }
+
+    .event-ticker {
+      background: #04060d;
+      border: 1.5px solid rgba(255, 212, 0, 0.45);
+      padding: 7px 8px;
+      font-family: 'Audiowide', sans-serif;
+      font-size: 12px;
+      color: #ffd400;
+      text-align: center;
+      min-height: 32px;
+      display: grid;
+      place-items: center;
+    }
+
+    .controls-list {
+      font-size: 11px;
+      color: #cbd5e1;
+      line-height: 1.45;
+      margin-top: auto;
+      background: rgba(255, 255, 255, 0.03);
+      padding: 6px 8px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      text-align: center;
+    }
+    .controls-list kbd {
+      background: rgba(255,255,255,0.16);
+      padding: 1px 4px;
+      font-family: 'SpaceMono', monospace;
+      font-size: 10px;
+      color: #ffffff;
+    }
+
+    /* Mobile Header & Touch Bar (hidden on wide desktop) */
+    #mobile-topbar, #mobile-touchbar {
+      display: none;
+    }
+
+    /* Full-Screen Overlays (Title & Game Over) */
+    .overlay-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(8, 10, 22, 0.62) 0%, rgba(4, 5, 11, 0.88) 100%);
+      padding: 18px;
+    }
+    .overlay-screen.hidden {
+      display: none;
+    }
+    .album-card {
+      width: min(460px, 94vw);
+      background: rgba(7, 9, 18, 0.94);
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 40px rgba(0, 229, 255, 0.32);
+      overflow: hidden;
+      text-align: center;
+    }
+    .album-body {
+      padding: 22px 20px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .album-kicker {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: var(--prism-cyan);
+    }
+    .album-title {
+      font-family: 'Audiowide', sans-serif;
+      font-size: clamp(26px, 5vw, 36px);
+      line-height: 1.1;
+      background: linear-gradient(90deg, #ff2e93, #ffd400, #39ff14, #00e5ff);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .album-sub {
+      font-size: 14px;
+      color: #cbd5e1;
+      line-height: 1.4;
+    }
+    .mode-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .mode-btn {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 13px;
+      padding: 10px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      color: #cbd5e1;
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      border-color: var(--prism-cyan);
+      background: rgba(0, 229, 255, 0.2);
+      color: #ffffff;
+    }
+    .cta-btn {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 17px;
+      letter-spacing: 0.08em;
+      padding: 14px 20px;
+      border: 2px solid #ffffff;
+      background: linear-gradient(135deg, #ff2e93 0%, #ff7b00 50%, #ffd400 100%);
+      color: #06070d;
+      cursor: pointer;
+      box-shadow: 0 0 22px rgba(255, 123, 0, 0.45);
+    }
+    .cta-btn:active { transform: scale(0.98); }
+
+    .go-winner {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 20px;
+      color: var(--prism-lime);
+      margin-bottom: 6px;
+    }
+    .go-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 10px;
+      background: rgba(255,255,255,0.05);
+      font-size: 14px;
+    }
+    .go-row strong { font-family: 'SpaceMono', monospace; color: #ffd400; }
+
+    /* Drawers (Remix & Tycoon) */
+    #drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      background: rgba(3, 5, 12, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    #drawer-backdrop.open { display: flex; }
+
+    .drawer-box {
+      display: none;
+      width: min(680px, 96vw);
+      max-height: 88dvh;
+      overflow-y: auto;
+      background: #090b16;
+      border: 2px solid var(--prism-cyan);
+      box-shadow: 0 0 36px rgba(0, 229, 255, 0.3);
+      padding: 16px;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .drawer-box.active { display: flex; }
+    .drawer-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(255,255,255,0.16);
+      padding-bottom: 10px;
+    }
+    .drawer-header h2 {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 18px;
+      color: #ffffff;
+    }
+    .close-btn {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 13px;
+      padding: 7px 14px;
+      border: 1.5px solid #ffffff;
+      background: rgba(255, 46, 147, 0.25);
+      color: #ffffff;
+      cursor: pointer;
+    }
+
+    .art-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .art-tile {
+      background: #05070f;
+      border: 1.5px solid rgba(255,255,255,0.24);
+      padding: 4px;
+      cursor: pointer;
+      text-align: left;
+      color: #e2e8f0;
+      font-family: 'ChakraPetch', sans-serif;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      gap: 4px;
+    }
+    .art-tile.selected {
+      border-color: var(--prism-lime);
+      box-shadow: 0 0 12px rgba(57, 255, 20, 0.45);
+    }
+    .art-thumb {
+      position: relative;
+      width: 100%;
+      height: 78px;
+      flex-shrink: 0;
+      overflow: hidden;
+      background-color: #0d1326;
+      background-size: cover;
+      background-position: center;
+    }
+    .art-thumb img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      opacity: 1;
+    }
+    .art-tile span {
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .art-tile small {
+      font-size: 10px;
+      color: var(--prism-accent);
+    }
+
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .preset-btn {
+      background: rgba(255,255,255,0.05);
+      border: 1.5px solid rgba(255,255,255,0.2);
+      padding: 9px;
+      text-align: left;
+      color: #ffffff;
+      cursor: pointer;
+      font-family: 'ChakraPetch', sans-serif;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .preset-btn.selected {
+      border-color: var(--prism-accent);
+      background: rgba(255, 212, 0, 0.16);
+    }
+    .preset-btn strong { font-family: 'Audiowide', sans-serif; font-size: 11px; }
+    .preset-btn span { font-size: 11px; color: #cbd5e1; }
+
+    .prompt-input-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .prompt-input-row input {
+      flex: 1;
+      min-width: 200px;
+      padding: 9px 10px;
+      background: #04060d;
+      border: 1.5px solid rgba(0, 229, 255, 0.45);
+      color: #ffffff;
+      font-family: 'SpaceMono', monospace;
+      font-size: 12px;
+    }
+
+    .toggle-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 13px;
+      color: #e2e8f0;
+    }
+    .toggle-row label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    .upgrade-card {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: rgba(255,255,255,0.04);
+      border: 1.5px solid rgba(255,255,255,0.16);
+      padding: 11px 12px;
+    }
+    .upgrade-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
+    .upgrade-head strong { font-family: 'Audiowide', sans-serif; font-size: 13px; }
+    .upgrade-info p { font-size: 12px; color: #cbd5e1; }
+    .pips { display: flex; gap: 4px; }
+    .pip {
+      width: 12px;
+      height: 8px;
+      border: 1px solid rgba(255,255,255,0.35);
+      display: inline-block;
+    }
+    .pip.filled {
+      background: var(--pip-c, #39ff14);
+      border-color: #ffffff;
+    }
+    .upgrade-buy-btn {
+      font-family: 'Audiowide', sans-serif;
+      font-size: 12px;
+      padding: 10px 14px;
+      min-width: 96px;
+      border: 1.5px solid #ffffff;
+      background: linear-gradient(135deg, #00e5ff, #39ff14);
+      color: #05070e;
+      cursor: pointer;
+    }
+    .upgrade-buy-btn.disabled {
+      background: rgba(255,255,255,0.08);
+      border-color: rgba(255,255,255,0.2);
+      color: #94a3b8;
+      cursor: not-allowed;
+    }
+
+    /* Compact Desktop / Editor-Pane (721px..1060px): Keep Sidebars + Art Visible! */
+    @media (max-width: 1060px) and (min-width: 721px) {
+      #arcade-shell {
+        grid-template-columns: minmax(170px, 200px) 1fr minmax(170px, 200px);
+        gap: 6px;
+        padding: 6px;
+      }
+      .cabinet-panel {
+        padding: 7px;
+        gap: 6px;
+      }
+      .backglass-frame {
+        height: 112px;
+        min-height: 100px;
+      }
+      .right-art-frame {
+        height: 98px;
+        min-height: 88px;
+      }
+      .left-poster-frame {
+        height: 98px;
+        min-height: 88px;
+      }
+    }
+
+    /* Portrait Phone Responsive Layout */
+    @media (max-width: 720px) {
+      #arcade-shell {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr auto;
+        padding: 6px;
+        gap: 6px;
+      }
+      #left-panel, #right-panel {
+        display: none;
+      }
+      #mobile-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        background: var(--panel-bg);
+        border: 1.5px solid var(--border-soft);
+        border-top: 3px solid var(--prism-accent);
+        padding: 6px 8px 6px 52px; /* Leave safe breathing room for top-left host Play menu */
+      }
+      .mobile-art-thumb {
+        width: 44px;
+        height: 32px;
+        object-fit: cover;
+        border: 1px solid rgba(255,255,255,0.3);
+        flex-shrink: 0;
+      }
+      .mobile-stats {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+      .mobile-score-line {
+        font-family: 'SpaceMono', monospace;
+        font-size: 14px;
+        color: #ffffff;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .mobile-sub-line {
+        font-size: 11px;
+        color: var(--prism-accent);
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .mobile-evo {
+        display: flex;
+        gap: 3px;
+      }
+      .mobile-evo .evo-bulb {
+        width: 20px;
+        height: 20px;
+        font-size: 11px;
+      }
+      .mobile-actions {
+        display: flex;
+        gap: 5px;
+      }
+      .mobile-actions .cab-btn {
+        padding: 7px 9px;
+        font-size: 11px;
+        min-height: 38px;
+      }
+
+      #mobile-touchbar {
+        display: grid;
+        grid-template-columns: 1.3fr 0.7fr 0.9fr 1.3fr;
+        gap: 6px;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+      }
+      .touch-btn {
+        min-height: 52px;
+        font-family: 'Audiowide', sans-serif;
+        font-size: 13px;
+        color: #ffffff;
+        background: rgba(12, 16, 32, 0.92);
+        border: 2px solid rgba(255, 255, 255, 0.3);
+        touch-action: none;
+      }
+      .touch-btn.left { border-color: var(--prism-cyan); color: var(--prism-cyan); }
+      .touch-btn.right { border-color: var(--prism-magenta); color: var(--prism-magenta); }
+      .touch-btn.launch { border-color: var(--prism-orange); color: var(--prism-orange); }
+      .touch-btn.pressed {
+        background: rgba(255, 255, 255, 0.25);
+        color: #ffffff;
+      }
+    }
+      /* Full-Spectrum Skill Shot Power Indicator (visible when ball is in shooter lane) */
+      #skill-shot-meter {
+        position: fixed;
+        right: 286px;
+        bottom: 64px;
+        z-index: 38;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 9px 8px 8px;
+        border-radius: 12px;
+        background: rgba(6, 10, 24, 0.86);
+        border: 1.5px solid rgba(255, 212, 0, 0.55);
+        box-shadow: 0 0 22px rgba(0, 229, 255, 0.28), inset 0 0 14px rgba(255, 255, 255, 0.06);
+        pointer-events: none;
+        opacity: 0;
+        transform: translateX(14px);
+        transition: opacity 0.22s ease, transform 0.22s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+      #skill-shot-meter.visible {
+        opacity: 1;
+        transform: translateX(0);
+      }
+      #skill-shot-meter.in-sweet {
+        border-color: #ffffff;
+        box-shadow: 0 0 28px rgba(255, 212, 0, 0.85), 0 0 14px rgba(255, 46, 147, 0.65);
+      }
+      .ssm-title {
+        font-family: 'Audiowide', sans-serif;
+        font-size: 9px;
+        letter-spacing: 0.1em;
+        color: #ffd400;
+        text-shadow: 0 0 8px rgba(255, 212, 0, 0.65);
+        white-space: nowrap;
+      }
+      .ssm-bar-wrap {
+        position: relative;
+        width: 24px;
+        height: 168px;
+        border-radius: 8px;
+        background: linear-gradient(
+          to top,
+          #6d28d9 0%,
+          #2563eb 18%,
+          #00e5ff 36%,
+          #39ff14 54%,
+          #ffd400 70%,
+          #ff7b00 84%,
+          #ff2e93 100%
+        );
+        border: 1.5px solid rgba(255, 255, 255, 0.32);
+        box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.45);
+        overflow: visible;
+      }
+      .ssm-sweet-zone {
+        position: absolute;
+        left: -5px;
+        right: -5px;
+        bottom: 62%;
+        height: 16%;
+        border: 2px solid #ffffff;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.22);
+        box-shadow: 0 0 12px rgba(255, 212, 0, 0.9), inset 0 0 6px rgba(255, 255, 255, 0.65);
+        animation: ssmPulse 0.9s ease-in-out infinite alternate;
+      }
+      @keyframes ssmPulse {
+        from { box-shadow: 0 0 8px rgba(255, 212, 0, 0.65); }
+        to { box-shadow: 0 0 18px rgba(255, 255, 255, 1), 0 0 10px rgba(255, 212, 0, 0.95); }
+      }
+      .ssm-sweet-tag {
+        position: absolute;
+        right: calc(100% + 7px);
+        top: 50%;
+        transform: translateY(-50%);
+        font-family: 'Audiowide', sans-serif;
+        font-size: 9px;
+        letter-spacing: 0.08em;
+        color: #fff;
+        background: linear-gradient(90deg, #ff2e93, #ff7b00, #ffd400, #39ff14, #00e5ff);
+        padding: 2px 6px;
+        border-radius: 4px;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+        white-space: nowrap;
+        box-shadow: 0 0 10px rgba(255, 212, 0, 0.65);
+      }
+      .ssm-needle {
+        position: absolute;
+        left: -7px;
+        right: -7px;
+        bottom: 0%;
+        height: 5px;
+        transform: translateY(50%);
+        background: #ffffff;
+        border-radius: 3px;
+        box-shadow: 0 0 10px #ffffff, 0 0 16px #00e5ff;
+        transition: background 0.08s ease;
+      }
+      #skill-shot-meter.in-sweet .ssm-needle {
+        background: #ffd400;
+        box-shadow: 0 0 14px #ffd400, 0 0 22px #ffffff;
+      }
+      .ssm-status {
+        font-family: 'ChakraPetch', sans-serif;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #cbd5e1;
+        text-align: center;
+        white-space: nowrap;
+      }
+      #skill-shot-meter.in-sweet .ssm-status {
+        color: #ffd400;
+        text-shadow: 0 0 10px rgba(255, 212, 0, 0.9);
+      }
+      @media (max-width: 1120px) {
+        #skill-shot-meter {
+          right: 12px;
+          bottom: 84px;
+        }
+        .ssm-bar-wrap {
+          height: 136px;
+          width: 20px;
+        }
+      }
+
+      /* Backglass Modular Decal Overlay */
+      .backglass-decal-layer {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+        width: 100%;
+        height: 100%;
+      }
+      .backglass-overlay {
+        z-index: 2;
+      }
+
+      /* Locked Modular Art Tiles */
+      .preset-btn.locked {
+        opacity: 0.56;
+        border-style: dashed;
+        border-color: rgba(255, 255, 255, 0.22);
+        cursor: not-allowed;
+      }
+      .lock-tier-tag {
+        font-family: 'SpaceMono', monospace;
+        font-size: 9px;
+        padding: 2px 5px;
+        background: rgba(255, 46, 147, 0.22);
+        border: 1px solid rgba(255, 46, 147, 0.55);
+        color: #ffd400;
+        white-space: nowrap;
+      }
+      .lock-tier-tag.unlocked {
+        background: rgba(57, 255, 20, 0.16);
+        border-color: rgba(57, 255, 20, 0.5);
+        color: #39ff14;
+      }
+
+      /* Game Over Card Scroll & Leaderboard */
+      #gameover-overlay {
+        z-index: 60;
+        pointer-events: auto;
+      }
+      #gameover-overlay.hidden {
+        pointer-events: none;
+      }
+      #gameover-overlay .album-card {
+        position: relative;
+        z-index: 1;
+        width: min(500px, 95vw);
+        max-height: 94dvh;
+        overflow-y: auto;
+        pointer-events: auto;
+        touch-action: pan-y;
+      }
+      #gameover-overlay button {
+        position: relative;
+        z-index: 2;
+        pointer-events: auto;
+        touch-action: manipulation;
+        cursor: pointer;
+      }
+      #gameover-overlay button:active {
+        transform: scale(0.97);
+      }
+      #gameover-overlay .menu-art-banner {
+        height: 108px;
+        aspect-ratio: auto;
+        max-height: 18dvh;
+      }
+      #gameover-overlay .album-body {
+        padding: 8px 14px 10px;
+        gap: 6px;
+      }
+      #gameover-overlay #gameover-summary {
+        display: grid !important;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px !important;
+      }
+      #gameover-overlay .go-winner {
+        grid-column: 1 / -1;
+        margin-bottom: 0;
+        font-size: 16px;
+      }
+      #gameover-overlay .go-row {
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        padding: 4px 6px;
+        font-size: 11px;
+      }
+      #gameover-overlay .go-row strong {
+        font-size: 13px;
+      }
+      #gameover-overlay .lb-list {
+        max-height: 106px;
+        overflow-y: auto;
+      }
+      #gameover-overlay .cta-btn {
+        padding: 10px 16px;
+        font-size: 15px;
+      }
+      .lb-entry-box {
+        background: rgba(0, 229, 255, 0.08);
+        border: 1.5px solid rgba(0, 229, 255, 0.48);
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .lb-entry-box.hidden {
+        display: none;
+      }
+      .lb-entry-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-family: 'Audiowide', sans-serif;
+        font-size: 11px;
+        color: #ffd400;
+        letter-spacing: 0.08em;
+      }
+      .lb-initials-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .lb-slot {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+      }
+      .lb-arrow-btn {
+        width: 40px;
+        height: 24px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        color: #00e5ff;
+        font-size: 11px;
+        cursor: pointer;
+        display: grid;
+        place-items: center;
+      }
+      .lb-arrow-btn:hover {
+        background: rgba(0, 229, 255, 0.22);
+        border-color: #ffffff;
+      }
+      .lb-char-box {
+        width: 40px;
+        height: 40px;
+        background: #04060d;
+        border: 2px solid #ffd400;
+        color: #ffffff;
+        font-family: 'Audiowide', sans-serif;
+        font-size: 20px;
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        box-shadow: 0 0 10px rgba(255, 212, 0, 0.35);
+      }
+      .lb-char-box.active-slot {
+        border-color: #00e5ff;
+        box-shadow: 0 0 14px rgba(0, 229, 255, 0.7);
+      }
+      .lb-type-hint {
+        font-size: 10px;
+        color: #94a3b8;
+        font-family: 'SpaceMono', monospace;
+      }
+      .lb-table-wrap {
+        background: #04060d;
+        border: 1.5px solid rgba(255, 255, 255, 0.2);
+        padding: 8px 10px;
+        text-align: left;
+      }
+      .lb-table-title {
+        font-family: 'Audiowide', sans-serif;
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        color: #00e5ff;
+        margin-bottom: 6px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .lb-list {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .lb-row {
+        display: grid;
+        grid-template-columns: 36px 64px 1fr;
+        align-items: center;
+        padding: 4px 8px;
+        font-family: 'SpaceMono', monospace;
+        font-size: 12px;
+        background: rgba(255, 255, 255, 0.03);
+        border-left: 2px solid transparent;
+      }
+      .lb-row.lb-head {
+        font-family: 'Audiowide', sans-serif;
+        font-size: 9px;
+        color: #94a3b8;
+        background: transparent;
+        padding-bottom: 2px;
+      }
+      .lb-row .lb-rank { color: #94a3b8; }
+      .lb-row .lb-init { color: #ffffff; font-family: 'Audiowide', sans-serif; letter-spacing: 0.1em; }
+      .lb-row .lb-score { color: #ffd400; text-align: right; font-weight: 700; }
+      .lb-row.rank-1 .lb-rank { color: #ffd400; }
+      .lb-row.highlight {
+        background: rgba(0, 229, 255, 0.18);
+        border-left-color: #39ff14;
+        box-shadow: inset 0 0 12px rgba(0, 229, 255, 0.25);
+      }
+      .lb-row.highlight .lb-init {
+        color: #39ff14;
+      }
+      .go-share-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .go-share-status {
+        font-family: 'SpaceMono', monospace;
+        font-size: 11px;
+        color: #39ff14;
+        min-height: 15px;
+      }
+      .go-cc-footer {
+        font-size: 10px;
+        color: #94a3b8;
+        letter-spacing: 0.04em;
+      }
+  </style>
+</head>
+<body>
+  <div id="cabinet-bg"></div>
+
+  <div id="arcade-shell">
+    <!-- Mobile Top Backglass Bar -->
+    <div id="mobile-topbar">
+      <img id="mobile-bg-img" class="mobile-art-thumb" src="assets/art/evo_prism_portal.jpg" crossorigin="anonymous" alt="Prismatic Backglass">
+      <div class="mobile-stats">
+        <div class="mobile-score-line">
+          <span id="mobile-score">0</span>
+          <span id="mobile-score-delta" class="mobile-score-delta"></span>
+          <span id="mobile-ball" style="color:#00e5ff">B1</span>
+          <span id="mobile-credits" style="color:#ffd400;font-size:12px">0 CR</span>
+        </div>
+        <div class="mobile-sub-line">
+          <div class="mobile-evo">
+            <span id="mevo-0" class="evo-bulb">E</span>
+            <span id="mevo-1" class="evo-bulb">V</span>
+            <span id="mevo-2" class="evo-bulb">O</span>
+          </div>
+          <span>PRISMATIC</span>
+        </div>
+      </div>
+      <div class="mobile-actions">
+        <button type="button" class="cab-btn accent" data-open-drawer="tycoon">UPG</button>
+        <button type="button" class="cab-btn" data-open-drawer="remix">ART</button>
+      </div>
+    </div>
+
+    <!-- Desktop Left Panel: VR-Friendly Minimalist Backglass, Scores, Score Feed, 6-Mode Select & Cabinet Poster -->
+    <aside id="left-panel" class="cabinet-panel">
+      <div id="backglass-frame" class="backglass-frame" style="background-image:url('assets/art/evo_prism_portal.jpg')">
+        <img id="backglass-img" src="assets/art/evo_prism_portal.jpg" crossorigin="anonymous" alt="Prismatic Backglass">
+        <canvas id="backglass-canvas" class="art-canvas"></canvas>
+        <div id="backglass-decal-layer" class="backglass-decal-layer" aria-hidden="true"></div>
+        <div class="backglass-overlay">
+          <div id="backglass-title" class="backglass-title">⚡ PRISM RUSH</div>
+        </div>
+      </div>
+
+      <div class="score-grid">
+        <div id="p1-card" class="score-card active-turn">
+          <small>P1</small>
+          <strong id="score-p1">0</strong>
+        </div>
+        <div id="p2-card" class="score-card dimmed">
+          <small>P2</small>
+          <strong id="score-p2">0</strong>
+        </div>
+      </div>
+
+      <div id="score-feed-box" class="score-feed-box" aria-live="polite">
+        <div class="score-feed-head">
+          <span>SCORE FEED</span>
+          <span id="score-feed-last-mult" style="color:#ffd400">1X</span>
+        </div>
+        <div id="score-feed-list" class="score-feed-list">
+          <div class="score-feed-empty">LAUNCH BALL TO SCORE</div>
+        </div>
+      </div>
+
+      <div class="vr-stat-grid">
+        <div class="vr-stat"><span>🎱</span><strong id="ball-val">1/3</strong></div>
+        <div class="vr-stat"><span>✖</span><strong id="mult-val">1X</strong></div>
+        <div class="vr-stat"><span>🪙</span><strong id="credits-val" style="color:#ffd400">0</strong></div>
+        <div class="vr-stat"><span>🏆</span><strong id="highscore-val">0</strong></div>
+      </div>
+
+      <div class="section-head">6 MODES [1–6]</div>
+      <div id="mode-pill-grid" class="mode-pill-grid"></div>
+
+      <div id="left-poster-frame" class="left-poster-frame" style="background-image:url('assets/art/evo_spectrum_sphere.jpg')">
+        <img id="left-poster-img" src="assets/art/evo_spectrum_sphere.jpg" crossorigin="anonymous" alt="Prismatic Cabinet Art">
+        <canvas id="left-poster-canvas" class="art-canvas"></canvas>
+        <div class="backglass-overlay">
+          <div id="left-poster-title" class="backglass-title" style="font-size:11px">SPECTRUM SPHERE</div>
+          <div id="left-poster-sub" class="cc-by-tag">BUMP +25%</div>
+        </div>
+      </div>
+
+      <div class="btn-grid">
+        <button type="button" class="cab-btn primary" data-open-drawer="remix">ART</button>
+        <button type="button" class="cab-btn accent" data-open-drawer="tycoon">UPG</button>
+        <button type="button" class="cab-btn" data-action="video-mode">VIDEO</button>
+        <button type="button" class="cab-btn" data-action="cycle-camera" id="cam-mode-btn">CAM</button>
+        <button type="button" class="cab-btn" id="bgm-quick-btn" style="grid-column:1 / -1;padding:6px 8px;font-size:11px">MUSIC: ON</button>
+      </div>
+    </aside>
+
+    <!-- Center 3D Virtual Pinball Stage -->
+    <main id="playfield-stage">
+      <canvas id="pinball-canvas"></canvas>
+      <canvas id="hud-canvas"></canvas>
+      <div id="howto-prompt" class="hidden" role="status" aria-live="polite">
+        <div class="howto-head">
+          <strong>HOW TO PLAY</strong>
+          <button type="button" id="howto-dismiss-btn" class="howto-dismiss">GOT IT</button>
+        </div>
+        <div id="howto-grid" class="howto-grid"></div>
+      </div>
+    </main>
+
+    <!-- Desktop Right Panel: VR-Friendly Minimalist Telemetry & Sidebar-Only Science Optics -->
+    <aside id="right-panel" class="cabinet-panel">
+      <div id="right-art-frame" class="right-art-frame" style="background-image:url('assets/art/evo_spectrum_sphere.jpg')">
+        <img id="right-art-img" src="assets/art/evo_spectrum_sphere.jpg" crossorigin="anonymous" alt="Active Playfield Art">
+        <canvas id="right-art-canvas" class="art-canvas"></canvas>
+        <div class="right-art-overlay">
+          <span id="right-mode-badge" class="right-mode-badge">⚡ RUSH • RAMPS 2.5X</span>
+        </div>
+      </div>
+
+      <div id="science-overlay-card" class="science-card">
+        <canvas id="science-diagram-canvas" class="science-diagram" width="44" height="44"></canvas>
+        <div class="science-meta">
+          <div class="science-kicker">OPTICS LAB</div>
+          <div id="science-title" class="science-title">PRISM READY</div>
+          <div id="science-formula" class="science-formula">n₁sinθ₁ = n₂sinθ₂</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="stat-row" style="border:none;padding-top:0">
+          <span>⚡ WIZARD</span>
+          <strong id="wizard-progress-val" style="color:#ffd400">0/6</strong>
+        </div>
+        <div class="portal-meter"><div id="wizard-bar" class="wizard-fill"></div></div>
+      </div>
+
+      <div class="post-row">
+        <span id="post-left-pill" class="post-pill up">L-POST UP</span>
+        <span id="post-right-pill" class="post-pill up">R-POST UP</span>
+      </div>
+
+      <div class="section-head" style="display:flex;justify-content:space-between;align-items:center">
+        <span>🔒 VAULT</span>
+        <span id="vault-status" class="status-pill">0/3</span>
+      </div>
+      <div class="led-bank">
+        <span id="lock-led-0" class="led-cell lock-led">L1</span>
+        <span id="lock-led-1" class="led-cell lock-led">L2</span>
+        <span id="lock-led-2" class="led-cell lock-led">L3</span>
+        <span id="lock-led-quad" class="led-cell quad-led">4B</span>
+      </div>
+
+      <div>
+        <div class="stat-row" style="border:none;padding-top:0">
+          <span>🌈 SOURCE</span>
+          <strong id="prismatic-pct" style="color:#ff2e93">25%</strong>
+        </div>
+        <div class="portal-meter"><div id="prismatic-bar" class="prismatic-fill"></div></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
+          <button type="button" id="prismatic-source-btn" class="cab-btn prismatic" style="padding:6px 4px;font-size:11px" data-action="prismatic-source">🌈 [P]</button>
+          <button type="button" id="meteor-storm-btn" class="cab-btn" style="padding:6px 4px;font-size:11px;border-color:#00f5d4;color:#00f5d4" data-action="meteor-storm">☄️ STORM</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="stat-row" style="border:none;padding-top:0">
+          <span>🌀 PORTAL</span>
+          <strong id="portal-pct">55%</strong>
+        </div>
+        <div class="portal-meter"><div id="portal-bar" class="portal-fill"></div></div>
+      </div>
+
+      <div class="vr-stat-grid">
+        <div class="vr-stat"><span>⚡</span><strong id="flipper-power-val" style="color:#00e5ff">100%</strong></div>
+        <div class="vr-stat"><span>🔥</span><strong id="combo-val" style="color:#ff2e93">0x</strong></div>
+        <div class="vr-stat"><span>🎱</span><strong id="balls-in-play-val">1</strong></div>
+        <div class="vr-stat"><span>🎯</span><strong><span id="ramp-0">0</span>/<span id="ramp-1">0</span>/<span id="ramp-2">0</span></strong></div>
+      </div>
+
+      <div class="evo-printout" style="padding:5px 8px">
+        <span class="evo-label">TOP</span>
+        <div class="evo-bulbs">
+          <span id="evo-0" class="evo-bulb">E</span>
+          <span id="evo-1" class="evo-bulb">V</span>
+          <span id="evo-2" class="evo-bulb">O</span>
+        </div>
+      </div>
+
+      <div class="led-bank">
+        <span id="balls-led-0" class="led-cell">B</span>
+        <span id="balls-led-1" class="led-cell">A</span>
+        <span id="balls-led-2" class="led-cell">L</span>
+        <span id="balls-led-3" class="led-cell">L</span>
+        <span id="balls-led-4" class="led-cell">S</span>
+      </div>
+      <div class="led-bank">
+        <span id="steel-led-0" class="led-cell steel">S</span>
+        <span id="steel-led-1" class="led-cell steel">T</span>
+        <span id="steel-led-2" class="led-cell steel">E</span>
+        <span id="steel-led-3" class="led-cell steel">E</span>
+        <span id="steel-led-4" class="led-cell steel">L</span>
+      </div>
+
+      <div class="vr-stat-grid">
+        <div class="vr-stat"><span>💎</span><strong id="caves-val" style="color:#a855f7">0/2</strong></div>
+        <div class="vr-stat"><span>🔍</span><strong id="clues-val" style="color:#ffd400">0/4</strong></div>
+        <div class="vr-stat"><span>⚙️</span><strong id="phys-mod-val" style="color:#00e5ff;font-size:10px">STD</strong></div>
+        <div class="vr-stat"><span>★</span><strong id="eb-status-val" style="color:#ffd400;font-size:10px">EB 0/3</strong></div>
+      </div>
+      <span id="board-collect-val" style="display:none">0/10</span>
+
+      <div id="last-event-val" class="event-ticker">READY</div>
+
+      <div class="controls-list">
+        <kbd>Z</kbd>/<kbd>/</kbd> Flip &nbsp; <kbd>SPACE</kbd> Launch &nbsp; <kbd>1–6</kbd> Mode
+      </div>
+    </aside>
+
+    <!-- Full-Spectrum Skill Shot Power Indicator (visible when ball is staged in plunger) -->
+    <div id="skill-shot-meter" aria-hidden="true">
+      <div class="ssm-title">SKILL SHOT</div>
+      <div class="ssm-bar-wrap">
+        <div class="ssm-sweet-zone">
+          <span class="ssm-sweet-tag">PERFECT</span>
+        </div>
+        <div id="ssm-needle" class="ssm-needle"></div>
+      </div>
+      <div id="ssm-status" class="ssm-status">HOLD SPACE</div>
+    </div>
+
+    <!-- Mobile Touch Control Bar -->
+    <div id="mobile-touchbar">
+      <button type="button" id="touch-left-btn" class="touch-btn left">L FLIP</button>
+      <button type="button" id="touch-nudge-btn" class="touch-btn">NUDGE</button>
+      <button type="button" id="touch-plunge-btn" class="touch-btn launch">LAUNCH</button>
+      <button type="button" id="touch-right-btn" class="touch-btn right">R FLIP</button>
+    </div>
+  </div>
+
+  <!-- Title Screen Overlay -->
+  <div id="title-overlay" class="overlay-screen">
+    <div class="album-card">
+      <div class="rainbow-strip"></div>
+      <div class="menu-art-banner">
+        <img id="title-hero-img" src="assets/art/evo_prism_portal.jpg" crossorigin="anonymous" alt="Prismatic Backglass Artwork">
+        <canvas id="title-hero-canvas" class="art-canvas"></canvas>
+      </div>
+      <div class="album-body">
+        <div class="album-kicker">3D RETRO-SCI-FI VIRTUAL PINBALL • 6 MODES</div>
+        <h1 class="album-title">PRISMATIC</h1>
+        <p class="album-sub">
+          6 Playable Modes • Twin Spinners • Wrap-Around Crossover Ramps • 3D Vault &amp; Grotto
+        </p>
+        <div id="title-art-strip" class="title-art-strip"></div>
+        <div class="mode-toggle">
+          <button type="button" id="mode-1p-btn" class="mode-btn active">1P ARCADE</button>
+          <button type="button" id="mode-2p-btn" class="mode-btn">2P VERSUS</button>
+        </div>
+        <button type="button" id="start-btn" class="cta-btn">LAUNCH TABLE</button>
+      </div>
+      <div class="rainbow-strip"></div>
+    </div>
+  </div>
+
+  <!-- Game Over Overlay -->
+  <div id="gameover-overlay" class="overlay-screen hidden">
+    <div class="album-card">
+      <div class="rainbow-strip"></div>
+      <div class="menu-art-banner">
+        <img id="gameover-art-img" src="assets/art/evo_prism_portal.jpg" crossorigin="anonymous" alt="Cabinet Artwork">
+        <canvas id="gameover-art-canvas" class="art-canvas"></canvas>
+      </div>
+      <div class="album-body">
+        <div class="album-kicker">SESSION COMPLETE</div>
+        <h2 class="album-title" style="font-size:24px">GAME OVER</h2>
+        <div id="gameover-summary" style="display:flex;flex-direction:column;gap:4px"></div>
+
+        <!-- 3-Letter Arcade Initials Entry -->
+        <div id="lb-entry-box" class="lb-entry-box">
+          <div class="lb-entry-head">
+            <span id="lb-entry-title">★ ENTER INITIALS ★</span>
+            <span class="lb-type-hint">TYPE A–Z / 0–9</span>
+          </div>
+          <div class="lb-initials-row">
+            <div class="lb-slot" data-slot="0">
+              <button type="button" class="lb-arrow-btn" data-lb-up="0" aria-label="Next character 1">▲</button>
+              <button type="button" id="lb-char-0" class="lb-char-box active-slot" data-lb-slot="0">A</button>
+              <button type="button" class="lb-arrow-btn" data-lb-down="0" aria-label="Previous character 1">▼</button>
+            </div>
+            <div class="lb-slot" data-slot="1">
+              <button type="button" class="lb-arrow-btn" data-lb-up="1" aria-label="Next character 2">▲</button>
+              <button type="button" id="lb-char-1" class="lb-char-box" data-lb-slot="1">A</button>
+              <button type="button" class="lb-arrow-btn" data-lb-down="1" aria-label="Previous character 2">▼</button>
+            </div>
+            <div class="lb-slot" data-slot="2">
+              <button type="button" class="lb-arrow-btn" data-lb-up="2" aria-label="Next character 3">▲</button>
+              <button type="button" id="lb-char-2" class="lb-char-box" data-lb-slot="2">A</button>
+              <button type="button" class="lb-arrow-btn" data-lb-down="2" aria-label="Previous character 3">▼</button>
+            </div>
+            <button type="button" id="lb-save-btn" class="cab-btn primary" style="padding:11px 12px">SAVE INITIALS</button>
+          </div>
+        </div>
+
+        <!-- Ranked Persistent Leaderboard -->
+        <div class="lb-table-wrap">
+          <div class="lb-table-title">
+            <span>🏆 ARCADE LEADERBOARD</span>
+            <span style="color:#ffd400;font-size:10px">TOP 8</span>
+          </div>
+          <div id="go-leaderboard-list" class="lb-list"></div>
+        </div>
+
+        <!-- High Score Screenshot & Social Share -->
+        <div class="go-share-row">
+          <button type="button" id="go-screenshot-btn" class="cab-btn accent">📷 SAVE PNG</button>
+          <button type="button" id="go-share-btn" class="cab-btn">🔗 SHARE SCORE</button>
+        </div>
+        <div id="go-share-status" class="go-share-status" aria-live="polite"></div>
+
+        <button type="button" id="play-again-btn" class="cta-btn">PLAY AGAIN</button>
+        <div class="go-cc-footer">Art &amp; Design by Evo • Creative Commons: CC:BY</div>
+      </div>
+      <div class="rainbow-strip"></div>
+    </div>
+  </div>
+
+  <!-- Remix & Tycoon Drawers -->
+  <div id="drawer-backdrop">
+    <div id="remix-drawer" class="drawer-box">
+      <div class="drawer-header">
+        <h2>REMIX CABINET</h2>
+        <button type="button" class="close-btn" data-close-drawer>DONE</button>
+      </div>
+
+      <div class="remix-preview-strip">
+        <div class="remix-preview-card">
+          <img id="remix-preview-bg" src="assets/art/evo_prism_portal.jpg" crossorigin="anonymous" alt="Active Backglass Art">
+          <canvas id="remix-preview-bg-canvas" class="art-canvas"></canvas>
+          <span id="remix-preview-bg-label">BACKGLASS: PRISM PORTAL</span>
+        </div>
+        <div class="remix-preview-card">
+          <img id="remix-preview-pf" src="assets/art/evo_spectrum_sphere.jpg" crossorigin="anonymous" alt="Active Playfield Art">
+          <canvas id="remix-preview-pf-canvas" class="art-canvas"></canvas>
+          <span id="remix-preview-pf-label">PLAYFIELD: SPECTRUM SPHERE</span>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:rgba(255,212,0,0.08);border:1px solid rgba(255,212,0,0.32);padding:7px 10px">
+        <span style="font-size:11px;color:#e2e8f0">
+          <strong style="color:#ffd400">Art &amp; Design by Evo • Creative Commons: CC:BY</strong> • Drop any image to remix this table
+        </span>
+        <label class="cab-btn primary" style="padding:6px 10px;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;gap:5px">
+          + ADD CUSTOM ART
+          <input id="custom-art-upload" type="file" accept="image/*" style="display:none">
+        </label>
+      </div>
+
+      <div class="section-head">BACKGLASS ART</div>
+      <div id="backglass-grid" class="art-grid"></div>
+
+      <div class="section-head">BACKGLASS DECAL OVERLAYS (UNLOCK VIA UPG)</div>
+      <div id="backglass-decal-grid" class="preset-grid"></div>
+
+      <div class="section-head">FRONT CABINET ART (UNLOCK VIA UPG)</div>
+      <div id="front-cabinet-art-grid" class="preset-grid"></div>
+
+      <div class="section-head">PLAYFIELD ART</div>
+      <div id="city-grid" class="art-grid"></div>
+
+      <div class="section-head">PRISMATIC ART STYLE (SPIN YOUR ART)</div>
+      <div id="art-style-grid" class="art-grid"></div>
+
+      <div class="section-head">3D WIREFRAME ART (TABLE ↔ BACKDROP)</div>
+      <div id="wireframe-art-grid" class="preset-grid"></div>
+
+      <div class="section-head">VIDEO MODE</div>
+      <div id="video-preset-grid" class="preset-grid"></div>
+      <div class="prompt-input-row">
+        <input id="custom-prompt-input" type="text" maxlength="120" placeholder="Custom Video Mode prompt...">
+        <button type="button" class="cab-btn primary" data-action="video-mode">LAUNCH</button>
+      </div>
+
+      <div class="section-head" style="display:flex;justify-content:space-between;align-items:center">
+        <span>OPTIONS &amp; ART PACKAGE</span>
+        <button type="button" class="cab-btn accent" style="padding:5px 10px;font-size:11px" data-action="export-art-pack">EXPORT ART PACK (CC:BY)</button>
+      </div>
+      <div class="toggle-row">
+        <label><input type="checkbox" id="toggle-grid" checked> Grid</label>
+        <label><input type="checkbox" id="toggle-clear-table"> Clear Table</label>
+        <label><input type="checkbox" id="toggle-voice" checked> Voices</label>
+        <label><input type="checkbox" id="toggle-bgm" checked> Ambient</label>
+        <label><input type="checkbox" id="toggle-sfx" checked> SFX</label>
+        <label style="gap:8px">Vol <input type="range" id="ambient-vol-slider" min="0" max="100" value="72" style="width:76px;accent-color:#00e5ff"></label>
+      </div>
+    </div>
+
+    <div id="tycoon-drawer" class="drawer-box">
+      <div class="drawer-header">
+        <h2>UPGRADES</h2>
+        <div style="display:flex;align-items:center;gap:12px">
+          <strong id="tycoon-credits-val" style="font-family:SpaceMono,monospace;color:#ffd400">0 CR</strong>
+          <button type="button" class="close-btn" data-close-drawer>DONE</button>
+        </div>
+      </div>
+      <div class="drawer-art-banner">
+        <img id="tycoon-art-img" src="assets/art/evo_spectrum_sphere.jpg" crossorigin="anonymous" alt="Cabinet Art">
+        <canvas id="tycoon-art-canvas" class="art-canvas"></canvas>
+      </div>
+      <div id="tycoon-list" style="display:flex;flex-direction:column;gap:9px"></div>
+    </div>
+  </div>
+
+  <script type="module" src="dist/bundle.js"></script>
+</body>
+</html>
