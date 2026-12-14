@@ -114,10 +114,22 @@ from the web table's own layout, art and sounds by `tables-src/evoland/vpx/build
 
 ## Lodger Pinball for Visual Pinball X 10.9
 
-`public/vpx-tables/Lodger.vpz` is Lodger Pinball as a Visual Pinball X 10.9 table, generated from the web table's own
-layout, art and sounds by `tables-src/lodger/vpx/build_vpz.py`, with the rules in `tables-src/lodger/vpx/script.vbs`.
-Details, controls and what isn't ported yet: `tables-src/lodger/vpx/README.md`. Keep it to private testing until the
-estate question for Lodger is settled, the same as the web table.
+`public/vpx-tables/Lodger.vpz` is Lodger Pinball as a Visual Pinball X 10.9 table. Its models, cabinet, rooms and
+floors come from the Pillowfort table's own 3D scene (see `tools/vpx/`), built by `tables-src/lodger/vpx/build_vpz.py`,
+with the rules in `tables-src/lodger/vpx/script.vbs`. Details: `tables-src/lodger/vpx/README.md`. Keep it to private
+testing until the estate question for Lodger is settled, the same as the web table.
+
+## SIGNAL (Robins' Hood) for Visual Pinball X 10.9
+
+`public/vpx-tables/SIGNAL.vpz` is SIGNAL as a Visual Pinball X 10.9 table, built from the Pillowfort table's own 3D
+scene, captured once per city, so the city around the cabinet changes city by city. LED screens show the city skyline
+and the Robins. The crew are Robin; the villain is the Sheriff. Builder: `tables-src/signal/vpx/build_vpz.py`, rules:
+`tables-src/signal/vpx/script.vbs`, details: `tables-src/signal/vpx/README.md`.
+
+## From Pillowfort to VPX: the tools
+
+`tools/vpx/` captures a web table's live three.js scene and turns it into VPX primitives, so the VPX tables keep the
+art and 3D design of the Pillowfort builds. See `tools/vpx/README.md`.
 
 ## How play works
 

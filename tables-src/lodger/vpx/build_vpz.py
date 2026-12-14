@@ -6,14 +6,27 @@ Layout comes from Lodger's own src/physics.ts (Lodger units: main field x -7.2..
 x -10.95, Pinecrest Diner room to x 11.82, z -16.6..12.8 with +z toward the player). Scale: Lodger's ball
 (radius 0.36) becomes VPX's standard ball (radius 25 VPU), so 1 unit = 69.44 VPU.
 
-Usage: python3 build_vpz.py <lodger public dir> <vpx blank pack dir> <out dir>
+The look comes from the Pillowfort table itself: tools/vpx/capture_scene.mjs records the live three.js scene and an
+unlit top-down picture of its floors, and tools/vpx/scene2vpx.py turns the scene into primitives. The cabinet, the
+lodge, the diner, the sawmill, the roadhouse, the sheriff's cabin, the trees, the railcar, the furniture, the owls,
+the jukebox and every other model are the web table's own. VPX parts the ball touches are invisible where the web
+models already draw them; the flippers, drop targets, pop-up curtains, bookshelf door and ceiling fan are their
+own primitives so the script can move them.
+
+Usage: python3 build_vpz.py <lodger public dir> <capture dir> <vpx blank pack dir> <out dir>
+(capture dir from: node tools/vpx/capture_scene.mjs lodger <dir> --topdown -13.2,-21.5,13.2,15.2,0.09,48)
 """
 import json, math, shutil, subprocess, sys, zipfile
 from pathlib import Path
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / "tools" / "vpx"))
+from scene2vpx import Capture, SceneToVPX, mesh_matrices  # noqa: E402
 
 S = 25.0 / 0.36           # VPU per Lodger unit
-OX, OZ = 11.4, 17.0        # table origin offset (units)
-XMAX, ZMAX = 12.3, 13.4    # table right / bottom edge (units)
+OX, OZ = 13.2, 21.5        # table origin offset (units): the web cabinet's outer edge
+XMAX, ZMAX = 13.2, 15.2    # table right / bottom edge (units)
 
 def X(x): return round((x + OX) * S, 3)
 def Y(z): return round((z + OZ) * S, 3)
@@ -43,6 +56,7 @@ def area(pts):
 
 def surface(name, pts, top=55.0, sling_idx=None, visible=True, material="Lodge Wall Top", side="Lodge Wall Side",
             elasticity=0.45, hit=False, sling=False, droppable=False, sling_force=70.0):
+    visible = False  # the web table's own walls draw these
     flags = [False] * len(pts)
     if sling_idx is not None:
         flags[sling_idx] = True
@@ -60,7 +74,7 @@ def surface(name, pts, top=55.0, sling_idx=None, visible=True, material="Lodge W
                        "side_visible": visible, "visible": visible, "slingshot_animation": sling, "slingshot_force": sling_force,
                        "slingshot_threshold": 2.0, "threshold": 1.0, "reflection_enabled": True})
 
-def rail(name, x1, z1, x2, z2, thick=0.18, extend=0.06, **kw):
+def rail(name, x1, z1, x2, z2, thick=0.08, extend=0.04, **kw):
     dx, dz = x2 - x1, z2 - z1
     L = math.hypot(dx, dz)
     ux, uz = dx / L, dz / L
@@ -71,12 +85,12 @@ def rail(name, x1, z1, x2, z2, thick=0.18, extend=0.06, **kw):
 def kicker(name, x, z, radius, kind=1, enabled=True):
     return part(name, {"$type": "kicker", "center": P(x, z), "enabled": enabled, "fall_through": False, "hit_accuracy": 0.7,
                        "hit_height": 40.0, "orientation": 0.0, "scatter": 0.0, "legacy_mode": False, "material": "Metal",
-                       "radius": radius, "surface": "", "type": kind})
+                       "radius": radius, "surface": "", "type": 0})  # invisible: the web scoops are in the floor art
 
 def trigger(name, x, z, radius, shape=0, visible=True, hit_height=50.0):
     pts = [dp(x + math.cos(i / 8 * math.tau) * radius / S, z + math.sin(i / 8 * math.tau) * radius / S) for i in range(8)]
-    return part(name, {"$type": "trigger", "center": P(x, z), "dragpoints": pts, "enabled": True, "radius": radius, "shape": shape,
-                       "visible": visible, "material": "Metal", "hit_height": hit_height, "rotation": 0.0, "scale_x": 1.0,
+    return part(name, {"$type": "trigger", "center": P(x, z), "dragpoints": pts, "enabled": True, "radius": radius, "shape": 0,
+                       "visible": False, "material": "Metal", "hit_height": hit_height, "rotation": 0.0, "scale_x": 1.0,
                        "scale_y": 1.0, "wire_thickness": 2.0, "anim_speed": 1.0, "surface": ""})
 
 def light(name, x, z, color, radius=30.0, state=0.0, intensity=10.0):
@@ -90,7 +104,7 @@ def light(name, x, z, color, radius=30.0, state=0.0, intensity=10.0):
 def target(name, x, z, kind, rot_deg, mat, width=0.9, dropped=False):
     w = max(24.0, min(48.0, width * S * 0.55))
     return part(name, {"$type": "hittarget", "position": {"x": X(x), "y": Y(z), "z": 0.0}, "size": {"x": w, "y": 32.0, "z": 32.0},
-                       "rot_z": round(rot_deg, 2), "target_type": kind, "material": mat, "visible": True, "collidable": True,
+                       "rot_z": round(rot_deg, 2), "target_type": kind, "material": mat, "visible": False, "collidable": True,
                        "is_dropped": dropped, "hitEvent": True, "threshold": 2.0, "elasticity": 0.35, "friction": 0.2,
                        "drop_speed": 0.5, "legacy_mode": False, "image": ""})
 
@@ -103,7 +117,7 @@ def kick_angle(vx, vz):
     return round(math.degrees(math.atan2(vx, -vz)) % 360, 1)
 
 
-def build(lodger: Path, blank: Path, out: Path):
+def build(lodger: Path, capdir: Path, blank: Path, out: Path):
     pack = out / "Lodger"
     if pack.exists():
         shutil.rmtree(pack)
@@ -136,7 +150,7 @@ def build(lodger: Path, blank: Path, out: Path):
     ]
     for n, x1, z1, x2, z2 in W:
         outer = n.startswith(("Casino", "Study", "Diner", "Left", "Shooter", "LaneTop", "Bookshelf")) and "Inlane" not in n and "Apron" not in n and "Kicker" not in n
-        rail(n, x1, z1, x2, z2, thick=0.32 if outer else 0.18, top=70.0 if outer else 55.0, elasticity=0.5,
+        rail(n, x1, z1, x2, z2, thick=0.14 if outer else 0.08, top=70.0 if outer else 55.0, elasticity=0.5,
              droppable=(n == "BookshelfDoor"), material="Lodge Wall Top" if n != "BookshelfDoor" else "Lodge Shelf")
     # the top arch (centre (0,-9.4), radius 7.2)
     segs = 26
@@ -173,7 +187,7 @@ def build(lodger: Path, blank: Path, out: Path):
                     "flipper_radius_min": 0.0, "height": 50.0, "elasticity": 0.88, "elasticity_falloff": 0.15, "enabled": True,
                     "mass": 1.0, "friction": 0.6, "return": 0.058, "strength": 2300.0 if upper else 2600.0, "torque_damping": 0.75,
                     "torque_damping_angle": 6.0, "material": "Lodge Flipper", "rubber_material": "Lodge Rubber", "rubber_height": 19.0,
-                    "rubber_thickness": 7.0, "rubber_width": 24.0, "visible": True, "override_physics": 0, "scatter": 0.0,
+                    "rubber_thickness": 7.0, "rubber_width": 24.0, "visible": False, "override_physics": 0, "scatter": 0.0,
                     "ramp_up": 0.0, "surface": "", "image": "", "reflection_enabled": True})
     flip("LeftFlipper", -3.80, 9.65, 2.38, 0.24, 0.14, 0.44, -0.62)
     flip("RightFlipper", 2.38, 9.65, 2.38, 0.24, 0.14, math.pi - 0.44, math.pi + 0.54)
@@ -192,17 +206,21 @@ def build(lodger: Path, blank: Path, out: Path):
     # again if it falls back
     kicker("LaneTop", 6.42, -6.95, 25.0, kind=0)
     part("LaneGate", {"$type": "gate", "center": P(divX, -11.45), "length": round(3.6 * S * 0.85, 1), "height": 60.0, "rotation": -90.0,
-                      "two_way": False, "type": 1, "material": "Metal", "show_bracket": False, "visible": True, "collidable": True,
+                      "two_way": False, "type": 1, "material": "Metal", "show_bracket": False, "visible": False, "collidable": True,
                       "angle_min": 0.0, "angle_max": 1.5707963, "damping": 0.95, "elasticity": 0.3, "friction": 0.1,
                       "gravity_factor": 2.0, "surface": ""})
     trigger("LaneExit", 4.9, -11.3, 34.0, shape=0, visible=False)
-    kicker("Drain", -0.7, 13.0, 30.0, kind=0)
+    # the drain: the whole gap between the aprons
+    part("Drain", {"$type": "trigger", "center": P(-0.7, 12.95), "enabled": True, "radius": 25.0, "shape": 0, "visible": False,
+                   "dragpoints": [dp(-2.4, 12.62), dp(1.0, 12.62), dp(1.0, 13.25), dp(-2.4, 13.25)], "material": "Metal",
+                   "hit_height": 50.0, "rotation": 0.0, "scale_x": 1.0, "scale_y": 1.0, "wire_thickness": 2.0,
+                   "anim_speed": 1.0, "surface": ""})
     # the bottom of the Pinecrest Diner returns the ball to the plunger, as on the web table
     part("DinerReturn", {"$type": "trigger", "center": P(9.6, 8.9), "enabled": True, "radius": 25.0, "shape": 0, "visible": False,
                          "dragpoints": [dp(7.5, 7.15), dp(11.7, 7.15), dp(11.7, 10.5), dp(7.5, 10.5)], "material": "Metal",
                          "hit_height": 50.0, "rotation": 0.0, "scale_x": 1.0, "scale_y": 1.0, "wire_thickness": 2.0,
                          "anim_speed": 1.0, "surface": ""})
-    rail("BottomWall", -7.4, ZMAX - 0.1, 7.4, ZMAX - 0.1, thick=0.3, top=40.0, visible=False)
+    rail("BottomWall", -7.4, 13.3, 7.4, 13.3, thick=0.3, top=40.0, visible=False)
 
     # ------------------------------------------------ bumpers
     bumpers = [("BumperPine", -2.25, -8.35, 0.64, "Lodge Green"), ("BumperCedar", 0.15, -7.55, 0.64, "Lodge Cedar"),
@@ -213,8 +231,8 @@ def build(lodger: Path, blank: Path, out: Path):
     for n, x, z, r, m in bumpers:
         part(n, {"$type": "bumper", "center": P(x, z), "radius": round(r * S * 1.0, 1), "force": 12.0, "threshold": 1.0, "scatter": 0.0,
                  "height_scale": 85.0, "ring_speed": 0.5, "orientation": 0.0, "material": m, "base_material": "Lodge Wall Top",
-                 "skirt_material": m, "ring_material": "Metal", "cap_visible": True, "base_visible": True, "ring_visible": True,
-                 "skirt_visible": True, "hit_event": True, "collidable": True, "surface": "", "reflection_enabled": True})
+                 "skirt_material": m, "ring_material": "Metal", "cap_visible": False, "base_visible": False, "ring_visible": False,
+                 "skirt_visible": False, "hit_event": True, "collidable": True, "surface": "", "reflection_enabled": True})
 
     # ------------------------------------------------ drop targets (kind 1 = beveled drop)
     drops = [("DropCurtainL1", -4.8, 2.75, math.pi / 2 - 0.14, False), ("DropCurtainL2", -4.55, 3.85, math.pi / 2 - 0.18, False),
@@ -272,20 +290,7 @@ def build(lodger: Path, blank: Path, out: Path):
         trigger(n, x, z, round(r * S * 0.85, 1), shape=0, visible=False, hit_height=30.0)
     for n, x, z in (("SheriffOut", 5.30, 0.25), ("TimberOut", -5.25, 0.05), ("RoadhouseOut", -5.80, 5.75)):
         kicker(n, x, z, 25.0, kind=0, enabled=False)
-    tracks = {
-        "TrackSheriff": [(-3.8, 0.12, -3.65), (-4.2, 0.64, -7.2), (-4.05, 1.24, -11.4), (-2.2, 1.50, -14.2), (0.4, 1.54, -14.8),
-                         (3.1, 1.40, -13.2), (5.05, 1.12, -9.6), (5.30, 0.82, -4.9), (5.30, 0.22, 0.25)],
-        "TrackTimber": [(2.25, 0.14, -2.95), (3.35, 0.96, -6.85), (4.25, 1.78, -10.85), (4.35, 2.22, -13.65), (2.35, 2.26, -14.35),
-                        (-0.45, 2.16, -13.15), (-3.25, 1.98, -10.05), (-5.45, 2.12, -5.4), (-5.65, 2.10, -2.2), (-5.25, 0.24, 0.05)],
-        "TrackRoadhouse": [(-6.55, 0.16, -2.55), (-7.55, 1.52, -5.15), (-8.45, 2.62, -8.65), (-9.10, 2.86, -11.75), (-9.65, 2.62, -14.15),
-                           (-10.35, 2.42, -12.40), (-10.45, 2.12, -8.35), (-9.25, 1.78, -3.65), (-7.15, 1.38, 0.45), (-6.05, 0.78, 3.35), (-5.80, 0.22, 5.75)],
-    }
-    tmat = {"TrackSheriff": "Lodge Blue", "TrackTimber": "Lodge Cedar", "TrackRoadhouse": "Lodge Red"}
-    for n, pts in tracks.items():
-        part(n, {"$type": "ramp", "dragpoints": [dp(x, z, smooth=True, h=y * 1.1 + 0.55) for (x, y, z) in pts], "type": 2,
-                 "collidable": False, "visible": True, "height_bottom": 0.0, "height_top": 0.0, "width_bottom": 46.0, "width_top": 46.0,
-                 "wire_distance_x": 32.0, "wire_distance_y": 62.0, "material": tmat[n], "image": "", "hitEvent": False,
-                 "alignment": 0, "depth_bias": 0.0, "reflection_enabled": True, "overwrite_physics": True})
+    # the overhead ramp tracks are the web table's own (in the captured scene)
 
     # ------------------------------------------------ inserts
     inserts = [("LSeal1", -2.1, 6.3, '#a78bfa'), ("LSeal2", -1.3, 6.0, '#a78bfa'), ("LSeal3", -0.5, 6.3, '#a78bfa'),
@@ -300,12 +305,101 @@ def build(lodger: Path, blank: Path, out: Path):
         light(n, x, z, c, radius=26.0)
 
     part("Tick", {"$type": "timer", "center": {"x": 40.0, "y": 40.0}, "timer_enabled": True, "timer_interval": 100})
+    part("FastTick", {"$type": "timer", "center": {"x": 80.0, "y": 40.0}, "timer_enabled": True, "timer_interval": -1})  # every frame
     for n, y1, y2, col, size, txt in (("ScoreText", 14.0, 100.0, '#fff3c4', 260000, "LODGER PINBALL"),
                                       ("InfoText", 104.0, 150.0, '#a78bfa', 130000, "PRESS START")):
         part(n, {"$type": "textbox", "v1": {"x": 20.0, "y": y1}, "v2": {"x": 560.0, "y": y2}, "alignment": 2,
                  "back_color": rgb('#0b0b12'), "font_color": rgb(col), "transparent": True, "dmd": False, "intensity_scale": 1.5,
                  "text": txt, "font": {"name": "Arial", "size": size, "weight": 700, "charset": 0, "italic": False,
                                        "underline": False, "strikethrough": False}})
+
+    # ------------------------------------------------ the web table's own 3D scene as primitives
+    cap = Capture(capdir, "base")
+    piv = {"FlipL": (-3.80, 9.65), "FlipR": (2.38, 9.65), "FlipL1": (-5.95, 0.9), "FlipR1": (4.82, 1.15)}
+    drop_pos = {n: (x, z) for n, x, z, a, d in drops}
+
+    def to_vpx(Pts):
+        Pts = np.asarray(Pts, dtype=np.float64)
+        return np.c_[(Pts[:, 0] + OX) * S, (Pts[:, 2] + OZ) * S, Pts[:, 1] * S]
+
+    def bbox(m):
+        if not m.get("position"):
+            return None
+        Ms = mesh_matrices(m)
+        if not Ms:
+            return None
+        Pp = np.array(m["position"]).reshape(-1, 3)
+        Q = (np.c_[Pp, np.ones(len(Pp))] @ Ms[0].T)[:, :3]
+        return Q.min(0), Q.max(0)
+
+    def classify(m, c):
+        path = m["path"]
+        if m.get("sprite"):
+            return "Deco"
+        bb = bbox(m)
+        if bb is None:
+            return "Deco"
+        mn, mx = bb
+        ctr = (mn + mx) / 2
+        nv = len(m["position"]) // 3
+        if mx[1] <= 0.09:          # floors and floor art: in the playfield picture
+            return None
+        if nv in (841,) and abs(ctr[0] - 6.55) < 0.6 and ctr[2] > 10.5:   # the ball
+            return None
+        if abs(ctr[0] - 6.55) < 0.4 and mn[2] > 11.2 and mx[1] < 0.7 and nv < 120:  # the web plunger (VPX draws its own)
+            return None
+        if path == "Group/Mesh" and nv in (24, 100) and mx[1] < 0.7:
+            for g, (fx, fz) in piv.items():
+                if abs(ctr[0] - fx) < 1.4 and abs(ctr[2] - fz) < 0.8 and (mx[0] - mn[0]) < 2.6:
+                    return g
+        if "/BookshelfPivot/" in path:
+            return "Shelf"
+        if "/FanBlade_" in path or "/BladeBracket_" in path:
+            return "Fan"
+        if mx[1] < 1.3 and mx[1] > 0.15:
+            for n, (x, z) in drop_pos.items():
+                if abs(ctr[0] - x) < 0.5 and abs(ctr[2] - z) < 0.5 and (mx[0] - mn[0]) < 1.2 and (mx[2] - mn[2]) < 1.2:
+                    return "V" + n
+        return "Deco"
+
+    pivots = {g: [X(x), Y(z), 0.0] for g, (x, z) in piv.items()}
+    for n, (x, z) in drop_pos.items():
+        pivots["V" + n] = [X(x), Y(z), 0.0]
+    conv = SceneToVPX(to_vpx, classify, pivots=pivots)
+    conv.add_capture(cap)
+    for g in ("Shelf", "Fan"):  # pivots at their own hinge / hub
+        bs = [b for k, b in conv.buckets.items() if k[0] == g]
+        if bs:
+            Pv = np.vstack([np.vstack(b.P) for b in bs])
+            if g == "Shelf":
+                conv.pivots[g] = [float(Pv[:, 0].min()), float(Pv[:, 1].min()), 0.0]
+            else:
+                conv.pivots[g] = [float((Pv[:, 0].min() + Pv[:, 0].max()) / 2), float((Pv[:, 1].min() + Pv[:, 1].max()) / 2), 0.0]
+    (pack / "meshes").mkdir(exist_ok=True)
+    prims, _imgs = conv.emit(pack, material_name="Web Decor")
+    for name in sorted(prims):
+        d = {k: v for k, v in prims[name].items() if not k.startswith("_")}
+        part(name, d)
+    by_group = {}
+    for name, d in prims.items():
+        by_group.setdefault(d["_group"], []).append(name)
+    head = ["' ---- generated by build_vpz.py: Subs that move the web table's own moving pieces", "Option Explicit"]
+    for g in sorted(by_group):
+        if g in conv.pivots:
+            head.append(f"Sub {g}_Set(tz, rz)")
+            head += [f"\t{nm}.TransZ = tz : {nm}.ObjRotZ = rz" for nm in sorted(by_group[g])]
+            head.append("End Sub")
+    for n in drop_pos:
+        if "V" + n not in by_group:
+            head += [f"Sub V{n}_Set(tz, rz)", "End Sub"]
+    head += ["Sub DropVis(n, z)", "\tSelect Case n"] + [f'\t\tCase "{n}" : V{n}_Set z, 0' for n in drop_pos] + ["\tEnd Select", "End Sub"]
+    for g in ("Shelf", "Fan", "FlipL", "FlipR", "FlipL1", "FlipR1"):
+        if g not in by_group:
+            head += [f"Sub {g}_Set(tz, rz)", "End Sub"]
+    script_path = out / "Lodger.script.vbs"
+    script_path.write_text("\n".join(head) + "\n" + (HERE / "script.vbs").read_text())
+    nverts = sum(d.get("_verts", 0) for d in prims.values())
+    print(f"scene: {len(prims)} primitives, {nverts} vertices, groups {sorted(by_group)}")
 
     for n in order:
         (pack / "parts" / f"{n}.json").write_text(json.dumps(parts[n], indent=2))
@@ -316,6 +410,14 @@ def build(lodger: Path, blank: Path, out: Path):
         shutil.copy(f, pack / "materials" / f.name)
         mats.append(f.stem)
     base = json.loads((blank / "materials" / "Plastic.json").read_text())
+    for name, glossy, rough, op in (("Web Decor", '#3a3a3a', 0.55, None), ("Web Decor Glow", '#000000', 1.0, None),
+                                    ("Web Decor Alpha", '#3a3a3a', 0.55, 1.0), ("Web Decor Glow Alpha", '#000000', 1.0, 1.0)):
+        m = dict(base)
+        m.update({"base_color": rgb('#ffffff'), "glossy_color": rgb(glossy), "roughness": rough})
+        if op is not None:
+            m.update({"is_opacity_active": True, "opacity": op})
+        (pack / "materials" / f"{name}.json").write_text(json.dumps(m, indent=2))
+        mats.append(name)
     for name, col, rough in [("Lodge Wall Top", '#3b2618', 0.6), ("Lodge Wall Side", '#5a3a22', 0.5), ("Lodge Shelf", '#6b4226', 0.55),
                              ("Lodge Sling", '#7a1f2b', 0.4), ("Lodge Flipper", '#f4efe6', 0.3), ("Lodge Rubber", '#1b1b1b', 0.8),
                              ("Lodge Green", '#2f6b3f', 0.35), ("Lodge Cedar", '#b5652b', 0.35), ("Lodge Amber", '#f2a33a', 0.3),
@@ -334,53 +436,12 @@ def build(lodger: Path, blank: Path, out: Path):
         shutil.copy(blank / "images" / f"{n}.json", pack / "images" / f"{n}.json")
     from PIL import Image, ImageDraw, ImageFont
     tex = lodger / "assets/textures"
-    ppu = 64  # pixels per unit
-    Wpx, Hpx = int((XMAX + OX) * ppu) // 4 * 4, int((ZMAX + OZ) * ppu) // 4 * 4   # GPU texture compression wants multiples of 4
-    def px(x, z): return ((x + OX) * ppu, (z + OZ) * ppu)
-    pf = Image.new("RGB", (Wpx, Hpx), (36, 58, 36))
-    def tile(img, box):
-        x0, y0, x1, y1 = [int(v) for v in box]
-        t = img.convert("RGB")
-        layer = Image.new("RGB", (x1 - x0, y1 - y0))
-        for yy in range(0, y1 - y0, t.height):
-            for xx in range(0, x1 - x0, t.width):
-                layer.paste(t, (xx, yy))
-        return layer, (x0, y0)
-    # main field: dark wood, masked to the arch + walls
-    wood = Image.open(tex / "playfield_wood.png").resize((int(7.2 * ppu), int(14.4 * ppu)))
-    main_mask = Image.new("L", (Wpx, Hpx), 0)
-    md = ImageDraw.Draw(main_mask)
-    arch = [px(math.cos(math.pi + i / 60 * math.pi) * 7.2, -9.4 + math.sin(math.pi + i / 60 * math.pi) * 7.2) for i in range(61)]
-    md.polygon([px(minX, ZMAX)] + arch + [px(maxX, ZMAX)], fill=255)
-    layer, at = tile(wood, (0, 0, Wpx, Hpx))
-    pf.paste(layer, (0, 0), main_mask)
-    # casino / timber study room: burgundy
-    casino = [(minX, -9.4), (-10.35, -11.45), (-10.95, -10.75), (-10.95, -2.55), (-9.85, -1.95), (minX, -1.65)]
-    cm = Image.new("L", (Wpx, Hpx), 0); ImageDraw.Draw(cm).polygon([px(*p) for p in casino], fill=255)
-    layer, _ = tile(Image.open(tex / "pbr_burgundy_fabric.png").resize((256, 256)), (0, 0, Wpx, Hpx))
-    pf.paste(layer, (0, 0), cm)
-    # Pinecrest Diner: checker floor
-    dm = Image.new("L", (Wpx, Hpx), 0)
-    ImageDraw.Draw(dm).polygon([px(*p) for p in [(divX, -5.45), (7.38, -7.5), (11.82, -7.5), (11.82, 10.6), (7.38, 10.6), (7.38, 5.65), (divX, 5.65)]], fill=255)
-    layer, _ = tile(Image.open(tex / "diner_checker.png").resize((240, 240)), (0, 0, Wpx, Hpx))
-    pf.paste(layer, (0, 0), dm)
-    # Red Lodge chevron zone around the portal (subtle)
-    ch = Image.open(tex / "chevron_floor.png").convert("RGB").resize((int(4.4 * ppu), int(4.4 * ppu)))
-    chm = Image.new("L", ch.size, 0); ImageDraw.Draw(chm).ellipse((0, 0, ch.width, ch.height), fill=110)
-    pf.paste(ch, (int(px(-3.5, 0.4)[0]), int(px(-3.5, 0.4)[1])), chm)
-    # zone names painted on the floor (names from the web table)
-    d = ImageDraw.Draw(pf)
-    try:
-        font = ImageFont.truetype(str(lodger / "assets/fonts/Spectral-Bold.ttf"), 44)
-    except Exception:
-        font = ImageFont.load_default()
-    small = font.font_variant(size=30) if hasattr(font, "font_variant") else font
-    for txt, (x, z), f in (("PINECREST DINER", (9.6, 9.6), font), ("TIMBER", (-9.1, -7.0), small), ("STUDY", (-9.1, -6.4), small),
-                           ("777", (-9.0, -3.2), font)):
-        cx, cy = px(x, z)
-        d.text((cx, cy), txt, fill=(241, 227, 198), font=f, anchor="mm")
+    # the playfield: the web table's own floors, rendered top-down and unlit (wood field, casino carpet, study floor,
+    # diner checker, inserts, scoops and floor art) across the whole cabinet
+    pf = Image.open(capdir / "topdown.png").convert("RGB")
+    pf = pf.resize((pf.width // 4 * 4, pf.height // 4 * 4))
     tmp = out / "Playfield Lodger.webp"
-    pf.save(tmp, quality=90, method=6)
+    pf.save(tmp, quality=92, method=6)
     def add_image(name, src):
         w, h = Image.open(src).size
         shutil.copy(src, pack / "images" / f"{name}{src.suffix}")
@@ -416,10 +477,10 @@ def build(lodger: Path, blank: Path, out: Path):
         "glass_top_height": 300.0, "glass_bottom_height": 120.0, "global_emission_scale": 0.8, "env_emission_scale": 2.5, "exposure": 1.2,
         "win_editor_view_offset_x": X(0.5), "win_editor_view_offset_y": Y(-2.0),
     })
-    t["desktop_view"].update({"inclination": 32.0, "fov": 45.0, "layback": 0.0, "view_y": 700.0, "view_z": 2300.0, "vertical_ofs": 10.0})
+    t["desktop_view"].update({"mode": 1, "inclination": 55.0, "fov": 50.0, "layback": 0.0, "view_x": 0.0, "view_y": 700.0, "view_z": 2500.0, "vertical_ofs": 0.0})
     t["cabinet_view"].update({"scale_x": 0.85, "scale_y": 0.85, "scale_z": 0.85, "view_y": 380.0})
     (pack / "table.json").write_text(json.dumps(t, indent=2))
-    shutil.copy(Path(__file__).with_name("script.vbs"), pack / "script.vbs")
+    shutil.copy(script_path, pack / "script.vbs")
     man = json.loads((blank / "manifest.json").read_text())
     man.update({"name": "Lodger Pinball", "author": "Evo (Realitycraft)", "version": "0.1", "description": t["description"]})
     (pack / "manifest.json").write_text(json.dumps(man, indent=2))
@@ -434,4 +495,4 @@ def build(lodger: Path, blank: Path, out: Path):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
+    build(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))

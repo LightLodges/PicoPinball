@@ -1,4 +1,3 @@
-Option Explicit
 Randomize
 
 '*****************************************************************************************
@@ -116,7 +115,7 @@ Sub StartGame()
 	ResetLights
 	For i = 0 To 3 : ResetBank i : Next
 	PopCurtains False
-	BookshelfDoor.IsDropped = False
+	ShelfDoor False
 	Locker.Enabled = False
 	SaveArmed = True
 	StopSound "ambient_pnw_forest"
@@ -172,12 +171,12 @@ Sub DinerSlope()
 	Dim b, inDiner
 	inDiner = False
 	For Each b In GetBalls
-		If b.X > 1273 And b.Y > 300 And b.Y < 1580 Then
+		If b.X > 1398 And b.Y > 612 And b.Y < 1892 Then   ' x > 6.93, z -12.7..5.75 (Lodger units)
 			inDiner = True
 			b.VelX = b.VelX - 0.5
 			If DinerDwell > 30 And b.VelX > -5 Then
 				b.VelX = -11.8
-				If b.Y > 1320 Then b.VelY = -2 Else b.VelY = 2
+				If b.Y > 1632 Then b.VelY = -2 Else b.VelY = 2
 				DinerDwell = 10
 			End If
 		End If
@@ -223,7 +222,7 @@ Sub EndOfBall()
 	PieT = 0 : MealsT = 0 : LodgeT = 0 : StudyT = 0
 	LPieTime.State = 0 : LMeals.State = 0
 	PopCurtains False
-	BookshelfDoor.IsDropped = False
+	ShelfDoor False
 	SaveArmed = True
 	If Multiball Then EndMultiball
 	If ExtraBalls > 0 Then
@@ -449,7 +448,7 @@ Sub PopCurtainBR_Hit() : PopHit PopCurtainBR : End Sub
 Sub PopCurtainFR_Hit() : PopHit PopCurtainFR : End Sub
 
 Sub DropHit(t, bank)
-	t.IsDropped = True
+	SetDrop t, True
 	AddScore 2000
 	PlaySound "drop_target", 0, 0.7
 	DropsLeft(bank) = DropsLeft(bank) - 1
@@ -469,19 +468,19 @@ End Sub
 
 Sub ResetBank(bank)
 	Select Case bank
-		Case 0 : DropsLeft(0) = 3 : DropCurtainL1.IsDropped = False : DropCurtainL2.IsDropped = False : DropCurtainL3.IsDropped = False
-		Case 1 : DropsLeft(1) = 2 : DropCurtainR1.IsDropped = False : DropCurtainR2.IsDropped = False
-		Case 2 : DropsLeft(2) = 3 : DropPie.IsDropped = False : DropTart.IsDropped = False : DropSpecial.IsDropped = False
-		Case 3 : DropsLeft(3) = 3 : DropOwl1.IsDropped = False : DropOwl2.IsDropped = False : DropOwl3.IsDropped = False
+		Case 0 : DropsLeft(0) = 3 : SetDrop DropCurtainL1, False : SetDrop DropCurtainL2, False : SetDrop DropCurtainL3, False
+		Case 1 : DropsLeft(1) = 2 : SetDrop DropCurtainR1, False : SetDrop DropCurtainR2, False
+		Case 2 : DropsLeft(2) = 3 : SetDrop DropPie, False : SetDrop DropTart, False : SetDrop DropSpecial, False
+		Case 3 : DropsLeft(3) = 3 : SetDrop DropOwl1, False : SetDrop DropOwl2, False : SetDrop DropOwl3, False
 	End Select
 End Sub
 
 Sub PopCurtains(up)
-	PopCurtainBL.IsDropped = Not up : PopCurtainBR.IsDropped = Not up : PopCurtainFR.IsDropped = Not up
+	SetDrop PopCurtainBL, Not up : SetDrop PopCurtainBR, Not up : SetDrop PopCurtainFR, Not up
 End Sub
 
 Sub PopHit(t)
-	t.IsDropped = True
+	SetDrop t, True
 	AddScore 10000
 	PlaySound "drop_target", 0, 0.7
 End Sub
@@ -548,7 +547,7 @@ Sub SlotLane_Hit() : AddScore 1000 : End Sub
 Sub Sawmill_Hit() : Std 5500 : End Sub
 Sub BookshelfSwitch_Hit()
 	Std 6500
-	BookshelfDoor.IsDropped = True
+	ShelfDoor True
 	StudyT = 200 : LStudy.State = 2
 	ShowMessage "THE BOOKSHELF OPENS - TIMBER STUDY", 25
 End Sub
@@ -637,6 +636,30 @@ Sub Std(pts)
 End Sub
 
 '---------------------------------------------------------------- the 100 ms tick
+' the web table's own drop targets and curtains sink with their VPX targets
+Sub SetDrop(t, down)
+	t.IsDropped = down
+	If down Then DropVis t.Name, -80 Else DropVis t.Name, 0
+End Sub
+
+' the bookshelf door swings open on its hinge
+Sub ShelfDoor(open)
+	BookshelfDoor.IsDropped = open
+	If open Then Shelf_Set 0, -75 Else Shelf_Set 0, 0
+End Sub
+
+' the web flippers follow the VPX flippers; the ceiling fan turns
+Dim FanA
+Sub FastTick_Timer()
+	FlipL_Set 0, LeftFlipper.CurrentAngle - LeftFlipper.StartAngle
+	FlipR_Set 0, RightFlipper.CurrentAngle - RightFlipper.StartAngle
+	FlipL1_Set 0, LeftFlipper1.CurrentAngle - LeftFlipper1.StartAngle
+	FlipR1_Set 0, RightFlipper1.CurrentAngle - RightFlipper1.StartAngle
+	If LodgeT > 0 Then FanA = FanA + 3 Else FanA = FanA + 0.8
+	If FanA >= 360 Then FanA = FanA - 360
+	Fan_Set 0, FanA
+End Sub
+
 Sub Tick_Timer()
 	Dim i
 	For i = 0 To 4
@@ -700,7 +723,7 @@ Sub Tick_Timer()
 	If StudyT > 0 Then
 		StudyT = StudyT - 1
 		If StudyT = 0 Then
-			BookshelfDoor.IsDropped = False
+			ShelfDoor False
 			LStudy.State = 0
 		End If
 	End If

@@ -10,11 +10,21 @@ format: JSON + images + sounds + VBScript). VPX 10.8 and older can't open `.vpz`
 - Keys: Left/Right Shift = both left / both right flippers (Lodger has 4), Enter = plunger, 1 = start.
   Flipping also moves the lit P-I-E letters.
 
+## The look is the Pillowfort table's own
+This version is built from the web table's live 3D scene, so its models and art are as designed and sit where they
+sit in the web table: the cabinet and backbox (sawmill art, the topper, the clock), the lodge, the Pinecrest Diner
+with its booths, jukebox, counter and customers, the living room, the timber study and the 777 casino room, the
+sawmill, the roadhouse, the sheriff's cabin, the railcar, the pine trees, the white horse, the totem, the owls, the
+ramps and the velvet portal. The playfield is the web table's own floors, rendered top-down.
+The flippers follow the VPX flippers, the drop targets and owls sink when hit, the bookshelf door swings open and the
+ceiling fan turns (faster while the Red Lodge is open).
+
 ## Rebuild it
 ```
-python3 build_vpz.py ../../../public/tables/lodger <vpx 10.9 source>/src/assets/blankTable.vpz <out dir>
+node tools/vpx/capture_scene.mjs lodger /tmp/cap/lodger --topdown -13.2,-21.5,13.2,15.2,0.09,48
+python3 build_vpz.py ../../../public/tables/lodger /tmp/cap/lodger <vpx 10.9 source>/src/assets/blankTable.vpz <out dir>
 ```
-`build_vpz.py` reads Lodger's layout (from `src/physics.ts`), art and sounds; `script.vbs` is the rules.
+`build_vpz.py` reads Lodger's layout (from `src/physics.ts`), the captured scene, the sounds; `script.vbs` is the rules.
 Scale: 69.44 VPU per Lodger unit, so Lodger's ball matches VPX's standard ball and every part keeps its size.
 
 ## What's in it
@@ -23,8 +33,7 @@ The main field, the Timber Study and 777 casino room on the left, and the Pinecr
 14 drop targets in 4 banks (including the 3 Red Lodge curtains that pop up), about 40 stand-up targets,
 the Cellar, Booth and Owl Cave hideaways, the Velvet Portal, the Golden Pearl, the Lockers kickback,
 P-I-E lanes, the Millrace and Upper Clue rollovers, the Waterfall (Sheriff), Cedar Ridge (Timberline) and
-Roadhouse ramps, 23 insert lights, Lodger's floor art and backglass, and all 101 of its sounds, voice lines
-and story clips.
+Roadhouse ramps, 23 insert lights, the backglass, and all 101 of Lodger's sounds, voice lines and story clips.
 
 Rules:
 - Mirror Seals: the Waterfall and Cedar Ridge ramps, the Cellar and Booth hideaways, a lit Owl Cave, the
@@ -44,9 +53,9 @@ Rules:
 
 ## Differences from the web version (v0.1)
 - The ramps carry the ball the way the web table does: a fast shot into the entrance takes the ball, and it
-  comes out at the ramp's exit. The ramp tracks are drawn overhead but are not solid ramps yet.
-- Not ported yet: the ceiling fan, the angel save, the outlane posts, the story mode chain, the finale and
-  the smaller modes, DMD animations, score saving. Story clips play in order as seals are earned.
+  comes out at the ramp's exit. The web ramps are drawn overhead but are not solid ramps yet.
+- Not ported yet: the angel save, the outlane posts, the story mode chain, the finale and the smaller modes,
+  the web table's light shows, DMD animations, score saving. Story clips play in order as seals are earned.
 - Physics have been checked by an automated test player only. Flipper strength, kick speeds and the ramp
   entry speed (`RampSpeed` in the script) need tuning by a person playing it.
 
