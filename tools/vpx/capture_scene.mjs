@@ -57,7 +57,8 @@ await page.waitForTimeout(8000); // models load asynchronously
 fs.mkdirSync(outDir, { recursive: true });
 
 const serialize = async (label) => {
-  const data = await page.evaluate(() => {
+  // collected in the page, then fetched in slices (one large result can exceed the browser's string limit)
+  const counts = await page.evaluate(() => {
     const THREE = window.__THREE;
     // the table's scene: the one with the most objects (others are environment-map and overlay scenes)
     let scene = null, most = -1;
@@ -103,10 +104,13 @@ const serialize = async (label) => {
       toneMapped: m.toneMapped !== false, depthWrite: m.depthWrite,
     });
     const visible = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
-    const pathOf = (o) => { const n = []; for (let p = o; p && p !== table; p = p.parent) n.unshift(p.name || p.type); return n.join('/'); };
+    const inTable = (o) => { for (let p = o; p; p = p.parent) if (p === table) return true; return false; };
+    const pathOf = (o) => { const n = []; for (let p = o; p && p !== table && p !== scene; p = p.parent) n.unshift(p.name || p.type);
+      return (inTable(o) ? '' : 'world:') + n.join('/'); };
     const meshes = [];
     const m4 = new THREE.Matrix4();
-    table.traverse((o) => {
+    // everything in the scene (the table group and the world built around it), in the table group's space
+    scene.traverse((o) => {
       if (!(o.isMesh || o.isSprite) || !visible(o)) return;
       const g = o.geometry;
       if (!g || !g.attributes.position) return;
@@ -141,8 +145,13 @@ const serialize = async (label) => {
       }
       meshes.push(base);
     });
-    return { tableMatrix: Array.from(table.matrixWorld.elements), meshes, textures };
+    window.__cap = { tableMatrix: Array.from(table.matrixWorld.elements), meshes, textures };
+    return [meshes.length, textures.length];
   });
+  const data = { tableMatrix: await page.evaluate(() => window.__cap.tableMatrix), meshes: [], textures: [] };
+  for (let i = 0; i < counts[0]; i += 200) data.meshes.push(...JSON.parse(await page.evaluate((a) => JSON.stringify(window.__cap.meshes.slice(a, a + 200)), i)));
+  for (let i = 0; i < counts[1]; i += 4) data.textures.push(...(await page.evaluate((a) => window.__cap.textures.slice(a, a + 4), i)));
+  await page.evaluate(() => { window.__cap = null; });
   // textures to files, JSON without the data URLs
   const texDir = path.join(outDir, 'textures');
   fs.mkdirSync(texDir, { recursive: true });
@@ -202,6 +211,6 @@ for (const s of states) {
   await page.waitForTimeout(3500);
   await serialize(s.name);
 }
-await page.screenshot({ path: path.join(outDir, 'page.png') });
+try { await page.screenshot({ path: path.join(outDir, 'page.png'), timeout: 20000 }); } catch (e) { console.log('no page screenshot'); }
 await browser.close();
 server.close();

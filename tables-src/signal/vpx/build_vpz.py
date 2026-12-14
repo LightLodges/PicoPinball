@@ -74,6 +74,10 @@ def make_classifier(city_index, varying):
         if city_index != 0:
             return None
         bb = bbox_px(m)
+        if path.startswith("world:"):   # the world built around the table group
+            if bb is not None and (bb[1] - bb[0]).max() > 200 * 54:
+                return None
+            return "World"
         if bb is None:
             return "Deco"
         mn, mx = bb

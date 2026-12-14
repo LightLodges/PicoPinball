@@ -108,8 +108,8 @@ table format, the `.vpz` pack (JSON + glTF + the VBScript). The arcade is set up
 
 ## Evoland for Visual Pinball X 10.9
 
-`public/vpx-tables/Evoland.vpz` is Evoland as a Visual Pinball X 10.9 table (the `.vpz` pack format). It's generated
-from the web table's own layout, art and sounds by `tables-src/evoland/vpx/build_vpz.py`, with the rules in
+`public/vpx-tables/Evoland.vpz` is Evoland as a Visual Pinball X 10.9 table (the `.vpz` pack format). It's built
+from the Pillowfort table's own 3D scene and the theme park around it (see `tools/vpx/`) by `tables-src/evoland/vpx/build_vpz.py`, with the rules in
 `tables-src/evoland/vpx/script.vbs`. Details, controls and what isn't ported yet: `tables-src/evoland/vpx/README.md`.
 
 ## Lodger Pinball for Visual Pinball X 10.9

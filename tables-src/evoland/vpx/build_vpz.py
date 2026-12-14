@@ -7,20 +7,34 @@ z -12..12, +z toward the player). Scale: the Evoland ball (radius 0.34) becomes 
 standard ball (radius 25 VPU), so 1 unit = 73.5 VPU and every part keeps its size
 relative to the ball. The result is a wide-body table (about 1176 x 1823 VPU).
 
-Usage: python3 build_vpz.py <evoland public dir> <vpx blank pack dir> <out dir>
+The look comes from the Pillowfort table itself: tools/vpx/capture_scene.mjs records the live three.js scene and an
+unlit top-down picture of its floors, and tools/vpx/scene2vpx.py turns the scene into primitives. The cabinet, the
+backbox, the rides, the coaster tracks, the shops, the carousel and the park around the table are the web table's
+own models and art. VPX parts the ball touches are invisible where the web models already draw them; the flippers,
+drop targets and the carousel are their own primitives so the script can move them.
+
+Usage: python3 build_vpz.py <evoland public dir> <capture dir> <vpx blank pack dir> <out dir>
+  capture dir: node tools/vpx/capture_scene.mjs evoland <dir> --topdown -9.6,-13.8,11.8,13.4,0.09,56
   evoland public dir: public/tables/evoland (art + audio)
   vpx blank pack dir: VPX 10.9 source src/assets/blankTable.vpz (materials, ball/env images)
   out dir: receives Evoland/ (pack folder) and Evoland.vpz (zip)
 """
 import json, math, os, shutil, subprocess, sys, zipfile
 from pathlib import Path
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / "tools" / "vpx"))
+from scene2vpx import Capture, SceneToVPX, mesh_matrices  # noqa: E402
 
 S = 73.5  # VPU per Evoland unit
-ZMAX = 12.8  # table bottom (the drain sits just below z = 12.15)
+ZMAX = 12.8  # bottom of play (the drain sits just below z = 12.15)
+OX, OZ = 9.6, 13.8          # table origin: the web cabinet and park edge
+TRIGHT, TBOTTOM = 11.8, 13.4
 
 
-def X(x): return round((x + 8.0) * S, 3)
-def Y(z): return round((z + 12.0) * S, 3)
+def X(x): return round((x + OX) * S, 3)
+def Y(z): return round((z + OZ) * S, 3)
 def H(h): return round(h * S, 3)
 def P(x, z): return {"x": X(x), "y": Y(z)}
 def rgb(hexstr):  # '#rrggbb' or 0xRRGGBB -> VPX BGR int
@@ -55,6 +69,7 @@ def area(pts):  # signed area in VPX screen coords (y down)
 def surface(name, pts, top=50.0, sling_idx=None, visible=True, material="Evo Wall Top", side="Evo Wall Side",
             elasticity=0.4, hit=False, sling=False):
     """pts in Evoland units, any winding: written with the winding VPX's own template uses."""
+    visible = False  # the web table's own walls draw these
     flags = [False] * len(pts)
     if sling_idx is not None:
         flags[sling_idx] = True
@@ -90,7 +105,7 @@ def kicker(name, x, z, radius, kind=1, enabled=True, material="Metal"):
     # kind: 0 invisible, 1 hole, 2 cup, 3 hole simple, 4 williams, 5 gottlieb, 6 cup2
     return part(name, {"$type": "kicker", "center": P(x, z), "enabled": enabled, "fall_through": False,
                        "hit_accuracy": 0.7, "hit_height": 40.0, "orientation": 0.0, "scatter": 0.0,
-                       "legacy_mode": False, "material": material, "radius": radius, "surface": "", "type": kind})
+                       "legacy_mode": False, "material": material, "radius": radius, "surface": "", "type": 0})  # the web scoops are in the floor art
 
 
 def trigger(name, x, z, radius, shape=0, visible=True, material="Metal", hit_height=50.0):
@@ -100,7 +115,7 @@ def trigger(name, x, z, radius, shape=0, visible=True, material="Metal", hit_hei
         a = i / 8 * math.tau
         pts.append(dp(x + math.cos(a) * radius / S, z + math.sin(a) * radius / S))
     return part(name, {"$type": "trigger", "center": P(x, z), "dragpoints": pts, "enabled": True,
-                       "radius": radius, "shape": shape, "visible": visible, "material": material,
+                       "radius": radius, "shape": 0, "visible": False, "material": material,
                        "hit_height": hit_height, "rotation": 0.0, "scale_x": 1.0, "scale_y": 1.0, "wire_thickness": 2.0,
                        "anim_speed": 1.0, "surface": ""})
 
@@ -119,7 +134,7 @@ def light(name, x, z, color, radius=34.0, state=0.0, blink="10", intensity=6.0, 
 def hittarget(name, x, z, kind, rot, color_mat, size=(32, 32, 32), drop=False):
     # kind: 1 drop beveled, 2 drop simple, 3 hit round, 4 hit rectangle, 5 fat rectangle, 6 fat square, 7 drop flat, 8 slim, 9 fat slim
     return part(name, {"$type": "hittarget", "position": {"x": X(x), "y": Y(z), "z": 0.0}, "size": {"x": size[0], "y": size[1], "z": size[2]},
-                       "rot_z": rot, "target_type": kind, "material": color_mat, "visible": True, "collidable": True,
+                       "rot_z": rot, "target_type": kind, "material": color_mat, "visible": False, "collidable": True,
                        "is_dropped": False, "hitEvent": True, "threshold": 2.0, "elasticity": 0.35, "friction": 0.2,
                        "drop_speed": 0.5, "legacy_mode": False, "image": ""})
 
@@ -131,7 +146,7 @@ def face_toward(x, z, tx, tz):
 
 # ------------------------------------------------------------------ the table
 
-def build(evo: Path, blank: Path, out: Path):
+def build(evo: Path, capdir: Path, blank: Path, out: Path):
     pack = out / "Evoland"
     if pack.exists():
         shutil.rmtree(pack)
@@ -182,7 +197,7 @@ def build(evo: Path, blank: Path, out: Path):
                     "elasticity": 0.88, "elasticity_falloff": 0.15, "enabled": True, "mass": 1.0, "friction": 0.6,
                     "return": 0.058, "strength": 2600.0 if not upper else 2300.0, "torque_damping": 0.75, "torque_damping_angle": 6.0,
                     "material": "Evo Flipper", "rubber_material": "Evo Rubber", "rubber_height": 19.0, "rubber_thickness": 7.0,
-                    "rubber_width": 24.0, "visible": True, "override_physics": 0, "scatter": 0.0, "ramp_up": 0.0, "surface": "",
+                    "rubber_width": 24.0, "visible": False, "override_physics": 0, "scatter": 0.0, "ramp_up": 0.0, "surface": "",
                     "image": "", "reflection_enabled": True})
     flip("LeftFlipper", -3.64, 8.85, 2.52, 0.24, 0.17, 0.42, -0.54)
     flip("RightFlipper", 2.46, 8.85, 2.52, 0.24, 0.17, math.pi - 0.42, math.pi + 0.54)
@@ -201,12 +216,16 @@ def build(evo: Path, blank: Path, out: Path):
     kicker("BallRelease", 7.41, 8.4, 25.0, kind=0, enabled=False)
     part("LaneGate", {"$type": "gate", "center": P(7.385, -8.45), "length": round(2.25 * S * 0.9, 1), "height": 56.0,
                       "rotation": -59.3, "two_way": False, "type": 1, "material": "Metal", "show_bracket": False,
-                      "visible": True, "collidable": True, "angle_min": 0.0, "angle_max": 1.5707963, "damping": 0.95,
+                      "visible": False, "collidable": True, "angle_min": 0.0, "angle_max": 1.5707963, "damping": 0.95,
                       "elasticity": 0.3, "friction": 0.1, "gravity_factor": 2.0, "surface": ""})
     trigger("LaneExit", 7.41, -6.6, 30.0, shape=0, visible=False)
 
     # ---------------- drain
-    kicker("Drain", -0.59, 12.45, 30.0, kind=0)
+    # the whole gap between the aprons
+    part("Drain", {"$type": "trigger", "center": P(-0.59, 12.45), "enabled": True, "radius": 25.0, "shape": 0, "visible": False,
+                   "dragpoints": [dp(-2.2, 12.1), dp(1.0, 12.1), dp(1.0, ZMAX - 0.12), dp(-2.2, ZMAX - 0.12)], "material": "Metal",
+                   "hit_height": 50.0, "rotation": 0.0, "scale_x": 1.0, "scale_y": 1.0, "wire_thickness": 2.0,
+                   "anim_speed": 1.0, "surface": ""})
 
     # ---------------- bumpers
     for n, (x, z, col, mat) in {
@@ -216,13 +235,14 @@ def build(evo: Path, blank: Path, out: Path):
     }.items():
         part(n, {"$type": "bumper", "center": P(x, z), "radius": 50.0, "force": 13.0, "threshold": 1.0, "scatter": 0.0,
                  "height_scale": 90.0, "ring_speed": 0.5, "orientation": 0.0, "material": mat, "base_material": "Evo Wall Top",
-                 "skirt_material": mat, "ring_material": "Metal", "cap_visible": True, "base_visible": True, "ring_visible": True,
-                 "skirt_visible": True, "hit_event": True, "collidable": True, "surface": "", "reflection_enabled": True})
+                 "skirt_material": mat, "ring_material": "Metal", "cap_visible": False, "base_visible": False, "ring_visible": False,
+                 "skirt_visible": False, "hit_event": True, "collidable": True, "surface": "", "reflection_enabled": True})
         light(n + "L", x, z, col, radius=70.0, state=1.0, intensity=8.0)
     # small "Astro-Spinner Bumper Cars" bumper
     part("BumperCars", {"$type": "bumper", "center": P(-1.25, 2.75), "radius": 31.0, "force": 10.0, "threshold": 1.0,
                         "height_scale": 70.0, "material": "Evo Pink", "base_material": "Evo Wall Top", "skirt_material": "Evo Pink",
-                        "ring_material": "Metal", "hit_event": True, "collidable": True, "surface": ""})
+                        "ring_material": "Metal", "hit_event": True, "collidable": True, "surface": "", "cap_visible": False,
+                        "base_visible": False, "ring_visible": False, "skirt_visible": False})
 
     # ---------------- shop targets (round stand-ups facing the middle of the table)
     shops = [("ShopSouvenir", -6.15, -3.5, "Evo Mint"), ("ShopCandy", -6.05, 3.25, "Evo Coral"),
@@ -239,8 +259,8 @@ def build(evo: Path, blank: Path, out: Path):
     # ---------------- spinners on the orbits
     for n, x, z in (("Carousel", -6.2, -5.4), ("Whirlwind", 4.9, -6.2)):
         part(n, {"$type": "spinner", "center": P(x, z), "length": 90.0, "height": 60.0, "rotation": 0.0, "angle_max": 0.0,
-                 "angle_min": 0.0, "damping": 0.9879, "elasticity": 0.3, "material": "Metal", "show_bracket": True,
-                 "visible": True, "surface": ""})
+                 "angle_min": 0.0, "damping": 0.9879, "elasticity": 0.3, "material": "Metal", "show_bracket": False,
+                 "visible": False, "surface": ""})
 
     # ---------------- saucers / scoops / ride kickers
     kicker("Manor", -4.65, -8.15, 40.0, kind=1)
@@ -273,20 +293,7 @@ def build(evo: Path, blank: Path, out: Path):
     kicker("TunnelEastMouth", 5.9, 3.85, 34.0, kind=3, enabled=False)  # just the hole graphic
     kicker("TunnelWestMouth", -7.05, 2.55, 34.0, kind=3, enabled=False)
 
-    # visual coaster tracks overhead (not collidable), from the original control points
-    tracks = {
-        "TrackWing": [(-5.25, 0.42, -1.6), (-6.85, 1.65, -5.8), (-7.35, 2.75, -9.8), (-3.4, 3.25, -11.1), (-7.45, 2.35, -7.2), (-7.45, 1.75, -1.2), (-6.65, 1.38, 3.55), (-5.78, 0.4, 5.45)],
-        "TrackWater": [(3.8, 0.42, -2.4), (5.35, 1.7, -5.8), (6.15, 2.7, -9.0), (5.1, 2.35, -4.4), (6.25, 1.85, 0.8), (5.45, 1.38, 3.6), (4.6, 0.4, 5.45)],
-        "TrackSusp": [(-2.6, 0.42, -2.75), (-2.9, 1.95, -6.8), (-1.0, 3.6, -9.6), (2.2, 3.85, -7.2), (4.1, 3.25, -3.5), (5.05, 1.75, -1.95), (4.75, 0.4, -0.85)],
-        "TrackHyper": [(1.45, 0.42, -3.15), (1.75, 1.95, -7.2), (0.4, 4.1, -10.8), (-2.6, 3.6, -10.2), (-4.9, 2.5, -6.4), (-6.25, 1.65, -2.0), (-6.05, 0.4, 0.2)],
-    }
-    track_mat = {"TrackWing": "Evo Sky", "TrackWater": "Evo Mint", "TrackSusp": "Evo Coral", "TrackHyper": "Evo Gold"}
-    for n, pts in tracks.items():
-        part(n, {"$type": "ramp", "dragpoints": [dp(x, z, smooth=True, h=h * 1.15 + 0.5) for (x, h, z) in pts],
-                 "type": 2, "collidable": False, "visible": True, "height_bottom": 0.0, "height_top": 0.0,
-                 "width_bottom": 44.0, "width_top": 44.0, "wire_distance_x": 30.0, "wire_distance_y": 60.0,
-                 "material": track_mat[n], "image": "", "hitEvent": False, "alignment": 0, "depth_bias": 0.0,
-                 "reflection_enabled": True, "overwrite_physics": True})
+    # the coaster tracks overhead are the web table's own (in the captured scene)
 
     # ---------------- insert lights (one per ride, letters, shops, modes)
     inserts = [
@@ -305,6 +312,7 @@ def build(evo: Path, blank: Path, out: Path):
 
     # ---------------- timers and the desktop score box
     part("Tick", {"$type": "timer", "center": {"x": 40.0, "y": 40.0}, "timer_enabled": True, "timer_interval": 100})
+    part("FastTick", {"$type": "timer", "center": {"x": 80.0, "y": 40.0}, "timer_enabled": True, "timer_interval": -1})  # every frame
     part("ScoreText", {"$type": "textbox", "v1": {"x": 20.0, "y": 14.0}, "v2": {"x": 520.0, "y": 100.0}, "alignment": 2,
                        "back_color": rgb('#0b0626'), "font_color": rgb('#fde047'), "transparent": True, "dmd": False,
                        "intensity_scale": 1.5, "text": "EVOLAND",
@@ -313,6 +321,77 @@ def build(evo: Path, blank: Path, out: Path):
                       "back_color": rgb('#0b0626'), "font_color": rgb('#5eead4'), "transparent": True, "dmd": False,
                       "intensity_scale": 1.3, "text": "PRESS START",
                       "font": {"name": "Arial", "size": 130000, "weight": 700, "charset": 0, "italic": False, "underline": False, "strikethrough": False}})
+
+    # ---------------- the web table's own 3D scene as primitives
+    cap = Capture(capdir, "base")
+    piv = {"FlipL": (-3.64, 8.85), "FlipR": (2.46, 8.85), "FlipL1": (-6.85, 1.05), "FlipR1": (5.72, -0.25)}
+    drop_pos = {n: (x, z) for n, x, z in drops}
+    carousel = (-6.55, -5.4)
+
+    def to_vpx(Pts):
+        Pts = np.asarray(Pts, dtype=np.float64)
+        return np.c_[(Pts[:, 0] + OX) * S, (Pts[:, 2] + OZ) * S, Pts[:, 1] * S]
+
+    def bbox(m):
+        if not m.get("position"):
+            return None
+        Ms = mesh_matrices(m)
+        if not Ms:
+            return None
+        Pp = np.array(m["position"]).reshape(-1, 3)
+        Q = (np.c_[Pp, np.ones(len(Pp))] @ Ms[0].T)[:, :3]
+        return Q.min(0), Q.max(0)
+
+    def classify(m, c):
+        path = m["path"]
+        bb = bbox(m)
+        if bb is None:
+            return "Deco"
+        mn, mx = bb
+        ctr = (mn + mx) / 2
+        nv = len(m["position"]) // 3
+        if path.startswith("world:"):         # the theme park built around the table
+            return None if (mx - mn).max() > 200 else "World"
+        if mx[1] <= 0.09:                     # floors and floor art: in the playfield picture
+            return None
+        if mx[0] - mn[0] < 0.75 and mx[1] - mn[1] < 0.75 and nv >= 400 and ctr[0] > 6.8 and ctr[2] > 7:   # the ball
+            return None
+        if path == "Group/Group/Mesh" and nv in (24, 100) and mx[1] < 0.6:
+            for g, (fx, fz) in piv.items():
+                if abs(ctr[0] - fx) < 1.5 and abs(ctr[2] - fz) < 0.8 and (mx[0] - mn[0]) < 2.8:
+                    return g
+        if mn[1] > 0.9 and abs(ctr[0] - carousel[0]) < 0.6 and abs(ctr[2] - carousel[1]) < 0.6 and "Scene/" in path:
+            return "CarouselSpin"
+        if mx[1] < 1.2:
+            for n, (x, z) in drop_pos.items():
+                if abs(ctr[0] - x) < 0.42 and abs(ctr[2] - z) < 0.42 and (mx[0] - mn[0]) < 1.0 and (mx[2] - mn[2]) < 1.0:
+                    return "V" + n
+        return "Deco"
+
+    pivots = {g: [X(x), Y(z), 0.0] for g, (x, z) in piv.items()}
+    for n, (x, z) in drop_pos.items():
+        pivots["V" + n] = [X(x), Y(z), 0.0]
+    pivots["CarouselSpin"] = [X(carousel[0]), Y(carousel[1]), 0.0]
+    conv = SceneToVPX(to_vpx, classify, pivots=pivots)
+    conv.add_capture(cap)
+    (pack / "meshes").mkdir(exist_ok=True)
+    prims, _imgs = conv.emit(pack, material_name="Web Decor")
+    for name in sorted(prims):
+        part(name, {k: v for k, v in prims[name].items() if not k.startswith("_")})
+    by_group = {}
+    for name, d in prims.items():
+        by_group.setdefault(d["_group"], []).append(name)
+    head = ["' ---- generated by build_vpz.py: Subs that move the web table's own moving pieces", "Option Explicit"]
+    for g in sorted(set(list(pivots) + ["CarouselSpin"])):
+        head.append(f"Sub {g}_Set(tz, rz)")
+        head += [f"\t{nm}.TransZ = tz : {nm}.ObjRotZ = rz" for nm in sorted(by_group.get(g, []))]
+        head.append("End Sub")
+    head += ["Sub DropVis(n, z)", "\tSelect Case n"] + [f'\t\tCase "{n}" : V{n}_Set z, 0' for n in drop_pos] + ["\tEnd Select", "End Sub"]
+    script_path = out / "Evoland.script.vbs"
+    body = (HERE / "script.vbs").read_text().replace("Option Explicit\n", "", 1)
+    script_path.write_text("\n".join(head) + "\n" + body)
+    nverts = sum(d.get("_verts", 0) for d in prims.values())
+    print(f"scene: {len(prims)} primitives, {nverts} vertices, groups {sorted(by_group)}")
 
     for n in order:
         (pack / "parts" / f"{n}.json").write_text(json.dumps(parts[n], indent=2))
@@ -323,6 +402,14 @@ def build(evo: Path, blank: Path, out: Path):
         shutil.copy(f, pack / "materials" / f.name)
         mats.append(f.stem)
     base = json.loads((blank / "materials" / "Plastic.json").read_text())
+    for name, glossy, rough, op in (("Web Decor", '#3a3a3a', 0.55, None), ("Web Decor Glow", '#000000', 1.0, None),
+                                    ("Web Decor Alpha", '#3a3a3a', 0.55, 1.0), ("Web Decor Glow Alpha", '#000000', 1.0, 1.0)):
+        m = dict(base)
+        m.update({"base_color": rgb('#ffffff'), "glossy_color": rgb(glossy), "roughness": rough})
+        if op is not None:
+            m.update({"is_opacity_active": True, "opacity": op})
+        (pack / "materials" / f"{name}.json").write_text(json.dumps(m, indent=2))
+        mats.append(name)
     for name, col, rough in [("Evo Wall Top", '#1b2f6b', 0.5), ("Evo Wall Side", '#145ea8', 0.4), ("Evo Sling", '#2dd4bf', 0.4),
                              ("Evo Flipper", '#f8fbff', 0.3), ("Evo Rubber", '#ff6b5b', 0.8), ("Evo Mint", '#2dd4bf', 0.35),
                              ("Evo Coral", '#ff6b5b', 0.35), ("Evo Gold", '#fbbf24', 0.3), ("Evo Sky", '#38e8ff', 0.35),
@@ -349,12 +436,10 @@ def build(evo: Path, blank: Path, out: Path):
         data = [p for p in (blank / "images").glob(n + ".*") if p.suffix != ".json"][0]
         shutil.copy(data, pack / "images" / data.name)
         shutil.copy(side, pack / "images" / side.name)
-    # playfield: Evoland's art stretched over z -12..12 like the web table, padded to the drain area
+    # playfield: the web table's own floors, rendered top-down and unlit, across the whole cabinet and park
     from PIL import Image
-    art = Image.open(evo / "assets/textures/playfield_art.png").convert("RGB")
-    pw, ph = 1600, int(1600 * (ZMAX + 12) / 16)
-    pf = Image.new("RGB", (pw, ph), (11, 32, 72))
-    pf.paste(art.resize((pw, int(pw * 24 / 16)), Image.LANCZOS), (0, 0))
+    pf = Image.open(capdir / "topdown.png").convert("RGB")
+    pf = pf.resize((pf.width // 4 * 4, pf.height // 4 * 4))
     tmp = out / "Playfield Evoland.webp"
     pf.save(tmp, quality=92, method=6)
     add_image("Playfield Evoland", tmp)
@@ -383,7 +468,7 @@ def build(evo: Path, blank: Path, out: Path):
     # ---------------- table.json from the template, with Evoland's size, art and info
     t = json.loads((blank / "table.json").read_text())
     t.update({
-        "name": "Table1", "right": X(8.0), "bottom": Y(ZMAX), "image": "Playfield Evoland",
+        "name": "Table1", "right": X(TRIGHT), "bottom": Y(TBOTTOM), "image": "Playfield Evoland",
         "backdrop_image_0": "Backglass Evoland", "backdrop_image_1": "", "backdrop_image_2": "",
         "playfield_material": "Playfield", "ball_image": "abandoned_games_room_02_1k_17p", "env_image": "abandoned_games_room_02_1k_35p",
         "ball_image_decal": "Scratches", "image_color_grade": "",
@@ -401,11 +486,11 @@ def build(evo: Path, blank: Path, out: Path):
     for v in ("desktop_view", "cabinet_view", "fullsinglescreen_view"):
         if v in t:
             t[v]["view_y"] = t[v].get("view_y", 0.0)
-    t["desktop_view"].update({"inclination": 30.0, "fov": 45.0, "layback": 0.0, "view_y": 520.0, "view_z": 1720.0, "scale_x": 1.0, "scale_y": 1.0, "vertical_ofs": 10.0})
+    t["desktop_view"].update({"mode": 1, "inclination": 55.0, "fov": 50.0, "layback": 0.0, "view_x": 0.0, "view_y": 600.0, "view_z": 2100.0, "scale_x": 1.0, "scale_y": 1.0, "vertical_ofs": 0.0})
     # cabinet (portrait screen): the wide-body table needs less zoom than the 20" template
     t["cabinet_view"].update({"scale_x": 0.97, "scale_y": 0.97, "scale_z": 0.97, "view_y": 300.0})
     (pack / "table.json").write_text(json.dumps(t, indent=2))
-    shutil.copy(Path(__file__).with_name("script.vbs"), pack / "script.vbs")
+    shutil.copy(script_path, pack / "script.vbs")
 
     manifest = json.loads((blank / "manifest.json").read_text())
     manifest.update({"name": "Evoland", "author": "Evo (Realitycraft)", "version": "0.1", "description": t["description"]})
@@ -423,4 +508,4 @@ def build(evo: Path, blank: Path, out: Path):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
+    build(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))

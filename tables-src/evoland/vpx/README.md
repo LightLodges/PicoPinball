@@ -10,6 +10,19 @@ format: JSON + images + sounds + VBScript). VPX 10.8 and older can't open `.vpz`
 - Keys: Left/Right Shift = both left / both right flippers (Evoland has 4), Enter = plunger, 1 = start.
   Flipping also moves the lit E-V-O letters.
 
+
+## The look is the Pillowfort table's own
+This version is built from the web table's live 3D scene, including the theme park built around the table: the
+cabinet and backbox, the rides and their signs, the coaster tracks, the shops, the carousel (it turns), the Ferris
+wheel, the plaza, the arches, the monorail river and the crowd. The playfield is the web table's own floor art,
+rendered top-down. The flippers follow the VPX flippers and the drop targets sink when hit.
+
+Rebuild:
+```
+node tools/vpx/capture_scene.mjs evoland /tmp/cap/evoland --topdown -9.6,-13.8,11.8,13.4,0.09,56
+python3 build_vpz.py ../../../public/tables/evoland /tmp/cap/evoland <vpx 10.9 source>/src/assets/blankTable.vpz <out dir>
+```
+
 ## Rebuild it
 ```
 python3 build_vpz.py ../../../public/tables/evoland <vpx 10.9 source>/src/assets/blankTable.vpz <out dir>

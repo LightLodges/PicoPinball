@@ -13,15 +13,15 @@ Sub APTick_Timer()
 	bl = GetBalls
 	For Each b In bl
 		' plunger lane: ball resting at the plunger
-		If b.X > 1010 And b.Y > 1400 And Abs(b.VelY) < 1 And AP_Plunge = 0 Then AP_Plunge = 1
+		If b.X > 1128 And b.Y > 1532 And Abs(b.VelY) < 1 And AP_Plunge = 0 Then AP_Plunge = 1
 		' near the lower flippers and moving down
-		If b.Y > 1360 And b.Y < 1500 And b.VelY > 0 Then
-			If b.X < 470 Then fl = True
-			If b.X >= 470 And b.X < 1000 Then fr = True
+		If b.Y > 1492 And b.Y < 1632 And b.VelY > 0 Then
+			If b.X < 588 Then fl = True
+			If b.X >= 588 And b.X < 1118 Then fr = True
 		End If
 		' near the upper flippers
-		If b.Y > 620 And b.Y < 760 And b.X < 330 And b.VelY > 0 Then fl = True
-		If b.Y > 520 And b.Y < 680 And b.X > 830 And b.X < 1000 And b.VelY > 0 Then fr = True
+		If b.Y > 752 And b.Y < 892 And b.X < 448 And b.VelY > 0 Then fl = True
+		If b.Y > 652 And b.Y < 812 And b.X > 948 And b.X < 1118 And b.VelY > 0 Then fr = True
 	Next
 	If fl Then
 		LeftFlipper.RotateToEnd : LeftFlipper1.RotateToEnd

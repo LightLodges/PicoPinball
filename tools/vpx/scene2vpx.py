@@ -186,7 +186,7 @@ class SceneToVPX:
     at the pivot point, so the script can rotate it.
     """
 
-    def __init__(self, to_vpx, classify, pivots=None, tint_cache=None):
+    def __init__(self, to_vpx, classify, pivots=None, tint_cache=None, simplify=None):
         self.to_vpx = to_vpx
         self.classify = classify
         self.pivots = pivots or {}
@@ -195,6 +195,7 @@ class SceneToVPX:
         self.images = {}        # image name -> PIL image
         self.image_keys = {}    # (file hash, tint) -> image name
         self.skipped = []
+        self.simplify = simplify or {}   # group -> share of triangles to remove from dense one-colour meshes (scenery)
 
     # image for a texture with a colour tint baked in
     def texture_image(self, cap, tid, tint, opacity):
@@ -245,7 +246,8 @@ class SceneToVPX:
             mats = mesh_matrices(m)
             for mi, P0, N0, UV0, C0, tri in triangles(m):
                 mat = m["materials"][min(mi, len(m["materials"]) - 1)]
-                if mat["type"] in ("ShadowMaterial",) or mat["opacity"] < 0.02:
+                # shadow catchers, invisible helpers and custom shaders (sky domes, gradient grounds) have no VPX equivalent
+                if mat["type"] in ("ShadowMaterial", "ShaderMaterial", "RawShaderMaterial") or mat["opacity"] < 0.02:
                     continue
                 for inst_i, M in enumerate(mats):
                     self.add_triangles(cap, m, group, mat, M, P0, N0, UV0, C0, tri, inst_i)
@@ -263,6 +265,16 @@ class SceneToVPX:
             N = N0[used] @ Nm.T
         else:
             N = None
+        has_tex = (mat["map"] is not None and mat["map"] >= 0) or (mat.get("emissiveMap") or -1) >= 0
+        ratio = self.simplify.get(group, 0)
+        if ratio and not has_tex and not (C0 is not None and mat.get("vertexColors")) and len(P) >= 200:
+            try:
+                import fast_simplification
+                Ps, Ts = fast_simplification.simplify(P.astype(np.float32), T.astype(np.int64), target_reduction=ratio)
+                if len(Ts) > 0:
+                    P, T, N = Ps.astype(np.float64), Ts.astype(np.int64), None
+            except Exception:
+                pass
         V = self.to_vpx(P)
         if N is not None:
             NV = self.to_vpx(P + N * 0.01) - V

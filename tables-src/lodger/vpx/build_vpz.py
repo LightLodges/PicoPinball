@@ -342,6 +342,8 @@ def build(lodger: Path, capdir: Path, blank: Path, out: Path):
         mn, mx = bb
         ctr = (mn + mx) / 2
         nv = len(m["position"]) // 3
+        if path.startswith("world:"):   # the world built around the table group
+            return None if (mx - mn).max() > 200 else "World"
         if mx[1] <= 0.09:          # floors and floor art: in the playfield picture
             return None
         if nv in (841,) and abs(ctr[0] - 6.55) < 0.6 and ctr[2] > 10.5:   # the ball
@@ -365,7 +367,7 @@ def build(lodger: Path, capdir: Path, blank: Path, out: Path):
     pivots = {g: [X(x), Y(z), 0.0] for g, (x, z) in piv.items()}
     for n, (x, z) in drop_pos.items():
         pivots["V" + n] = [X(x), Y(z), 0.0]
-    conv = SceneToVPX(to_vpx, classify, pivots=pivots)
+    conv = SceneToVPX(to_vpx, classify, pivots=pivots, simplify={"World": 0.6})
     conv.add_capture(cap)
     for g in ("Shelf", "Fan"):  # pivots at their own hinge / hub
         bs = [b for k, b in conv.buckets.items() if k[0] == g]

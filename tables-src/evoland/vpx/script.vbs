@@ -329,7 +329,7 @@ Sub DropPlushie_Hit() : DropHit DropPlushie, 1 : End Sub
 Sub DropIceCream_Hit() : DropHit DropIceCream, 1 : End Sub
 
 Sub DropHit(t, bank)
-	t.IsDropped = True
+	SetDrop t, True
 	AddScore 1200
 	PlaySound "ball_clack", 0, 0.5
 	DropsLeft(bank) = DropsLeft(bank) - 1
@@ -348,9 +348,9 @@ End Sub
 Sub ResetDrops(bank)
 	DropsLeft(bank) = 3
 	If bank = 0 Then
-		DropLollipop.IsDropped = False : DropPopcorn.IsDropped = False : DropBalloon.IsDropped = False
+		SetDrop DropLollipop, False : SetDrop DropPopcorn, False : SetDrop DropBalloon, False
 	Else
-		DropTicket.IsDropped = False : DropPlushie.IsDropped = False : DropIceCream.IsDropped = False
+		SetDrop DropTicket, False : SetDrop DropPlushie, False : SetDrop DropIceCream, False
 	End If
 End Sub
 
@@ -528,6 +528,24 @@ Sub Tunnel(trig, exitIdx)
 End Sub
 
 '---------------------------------------------------------------- the 100 ms tick
+' the web table's own drop targets sink with their VPX targets
+Sub SetDrop(t, down)
+	t.IsDropped = down
+	If down Then DropVis t.Name, -80 Else DropVis t.Name, 0
+End Sub
+
+' the web flippers follow the VPX flippers; the carousel turns
+Dim CarA
+Sub FastTick_Timer()
+	FlipL_Set 0, LeftFlipper.CurrentAngle - LeftFlipper.StartAngle
+	FlipR_Set 0, RightFlipper.CurrentAngle - RightFlipper.StartAngle
+	FlipL1_Set 0, LeftFlipper1.CurrentAngle - LeftFlipper1.StartAngle
+	FlipR1_Set 0, RightFlipper1.CurrentAngle - RightFlipper1.StartAngle
+	CarA = CarA + 0.6
+	If CarA >= 360 Then CarA = CarA - 360
+	CarouselSpin_Set 0, CarA
+End Sub
+
 Sub Tick_Timer()
 	Dim i
 	For i = 0 To 7
