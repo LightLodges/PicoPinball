@@ -440,7 +440,7 @@ def build(capdir: Path, capdir2: Path, blank: Path, out: Path):
     for pname, cx, ang in (("LL", -330, 32), ("LR", 870, -32)):
         a = math.radians(ang)
         right = (math.cos(a), 0, math.sin(a))
-        cols, rows, cw, chh, gap = 12, 8, 30.0, 42.0, 3.0
+        cols, rows, cw, chh, gap = 16, 8, 26.0, 40.0, 3.0
         wdt = cols * (cw + gap)
         origin = (cx - right[0] * wdt / 2, 30 + rows * (chh + gap), 260 - right[2] * wdt / 2)
         led_panel(pname, origin, right, (0, 1, 0), cols, rows, cw, chh, gap, both=False)

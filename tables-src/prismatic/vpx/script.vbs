@@ -44,12 +44,15 @@ UpgName = Array("RAMP OVERDRIVE", "BUMPER SURGE", "MODULAR ART", "PRISM LIGHTING
 UpgMax = Array(3, 3, 3, 3, 3, 3, 3, 2)
 UpgBase = Array(40, 45, 60, 50, 30, 65, 90, 300)
 UpgStep = Array(90, 95, 120, 100, 70, 135, 190, 500)
-UpgDesc = Array("RAMPS +35% -1 LOCK", "BUMPERS + POINTS", "ART + 15% PTS", "LEDS + 10% PTS", "+0.3S SAVE", "PORTALS +50%", "DRAIN SAVES", "FASTER WIZARD")
+UpgDesc = Array("+35% ramp score & -1 ramp per Vault lock", "Higher pop-bumper power & points", "Unlocks Backglass Decals, Front Art & +15% pts", _
+	"Boosts cabinet LEDs, bloom & +10% all hits", "+0.3s launch save (up to 5.9s)", "Faster charge & +50% warp bonus", _
+	"Saves draining balls (1/ball per lvl)", "Lv1: 50% faster Wizard - Lv2: Instant Wizard!")
 ' ---- secrets (secrets.ts DEFAULT_EASTER_EGGS)
 Dim EggName
 EggName = Array("PRECISION CALIBRATOR", "SECRET VAULT SURGE", "PRISM OVERCLOCK", "CHROME RESONANCE", "PRISM ECHO CHAMBER", "CHROMATIC OVERDRIVE", "MASTER RAMP VAULT")
 Dim ClueLine
-ClueLine = Array("LIGHT BENDS WHERE THE SPINNERS SING", "THE GUARDIAN HIDES A SECOND MOUTH", "TWO PORTALS, ONE SPECTRUM", "THE VAULT OPENS FOR THE PATIENT")
+ClueLine = Array("THE CRYSTAL TREE REMEMBERS THE FIRST BEAM", "EIGHT RAMPS SHATTER THE OBSIDIAN VAULT SEAL", _
+	"BENEATH THE MIRROR LIES THE HIDDEN GROTTO", "ALL SPECTRUMS CONVERGE AT THE PRISMATIC SOURCE")
 
 ' ---- game state
 Dim GameOn, NumPlayers, AP, SelPlayers, BIP, Tilted, TiltWarn, TiltT, Upg(7), Eggs, CreditCarry, HighScore
@@ -258,13 +261,7 @@ Sub RemixShow()
 	ArtSet ArtPf, ArtBg, Style
 	PlaySound "sfx_chime", 0, 0.5
 	ShowMsg ArtName(ArtPf), StyleName(Style), "c", 0
-	LedSet 3, 0, "REMIX", "m"
-	LedSet 3, 1, "PF " & ArtName(ArtPf), "c"
-	LedSet 3, 2, "BG " & ArtName(ArtBg), "c"
-	LedSet 3, 3, "STYLE " & StyleName(Style), "y"
-	LedSet 3, 5, "L FLIP: PLAYFIELD", "w"
-	LedSet 3, 6, "R FLIP: BACKGLASS", "w"
-	LedSet 3, 7, "L MAGNA: STYLE", "w"
+	RemixShow2
 End Sub
 
 '---------------------------------------------------------------- game flow
@@ -1596,11 +1593,43 @@ End Sub
 
 '---------------------------------------------------------------- LED panels (generated LedCells, LedCols, LedRows)
 ' panel 0 backbox left, 1 backbox right, 2 playfield centre, 3 cabinet wall left, 4 cabinet wall right
+' text longer than its panel scrolls (a marquee), shorter text is centred
+Dim ScrollTxt(4, 7), ScrollCol(4, 7), ScrollPos(4, 7)
 Sub LedSet(p, row, txt, col)
-	Dim t, i, cells, n, c, old, a
+	Dim t
 	If row >= LedRows(p) Then Exit Sub
-	n = LedCols(p)
 	t = UCase(txt)
+	If Len(t) > LedCols(p) Then
+		If ScrollTxt(p, row) <> t Or ScrollCol(p, row) <> col Then
+			ScrollTxt(p, row) = t : ScrollCol(p, row) = col : ScrollPos(p, row) = -6
+			LedDraw p, row, Left(t, LedCols(p)), col
+		End If
+		Exit Sub
+	End If
+	ScrollTxt(p, row) = ""
+	LedDraw p, row, t, col
+End Sub
+
+Sub LedScrollTick()
+	Dim p, r, t, n, k
+	For p = 0 To 4
+		For r = 0 To LedRows(p) - 1
+			If ScrollTxt(p, r) <> "" Then
+				ScrollPos(p, r) = ScrollPos(p, r) + 1
+				t = ScrollTxt(p, r) & "   "
+				k = ScrollPos(p, r) : If k < 0 Then k = 0
+				k = k Mod Len(t)
+				t = t & t
+				LedDraw p, r, Mid(t, k + 1, LedCols(p)), ScrollCol(p, r)
+			End If
+		Next
+	Next
+End Sub
+
+Sub LedDraw(p, row, txt, col)
+	Dim t, i, cells, n, c, old, a
+	n = LedCols(p)
+	t = txt
 	If Len(t) > n Then t = Left(t, n)
 	t = Left(Space(Int((n - Len(t)) / 2)) & t & Space(n), n)
 	old = LedCache(p)(row)
@@ -1638,7 +1667,9 @@ Sub UpdateDisplay()
 		LedSet 0, 0, "P" & (AP + 1) & " BALL " & BallNum, "c"
 		LedSet 0, 1, Mult & "X  CR " & Credits, "y"
 		LedSet 1, 0, "LOCKS " & Locks & "/3", "g"
-		LedSet 1, 1, IIf(VaultOpen, "VAULT OPEN", "VAULT " & VaultRamps & "/" & VaultRampsNeeded()), IIf(VaultOpen, "g", "w")
+		sc2 = "VAULT " & VaultRamps & "/" & VaultRampsNeeded()
+		If Len(sc2) > 10 Then sc2 = Replace(sc2, " ", "")
+		If VaultOpen Then LedSet 1, 1, "VAULT OPEN", "g" Else LedSet 1, 1, sc2, "w"
 		If Not PlungerHeld Then LedSet 2, 0, Mult & "X", "c"
 		LedSet 2, 1, ModeShort(Mode), ModeColor(Mode)
 		If Not ShopOn And Not VideoOn Then
@@ -1728,12 +1759,12 @@ End Sub
 
 Sub RemixShow2()
 	LedSet 3, 0, "REMIX", "m"
-	LedSet 3, 1, "PF " & ArtName(ArtPf), "c"
-	LedSet 3, 2, "BG " & ArtName(ArtBg), "c"
-	LedSet 3, 3, StyleName(Style), "y"
-	LedSet 3, 4, "", "w"
-	LedSet 3, 5, "L FLIP: PLAYFIELD", "w"
-	LedSet 3, 6, "R FLIP: BACKGLASS", "w"
+	LedSet 3, 1, "PLAYFIELD", "w"
+	LedSet 3, 2, ArtName(ArtPf), "c"
+	LedSet 3, 3, "BACKGLASS", "w"
+	LedSet 3, 4, ArtName(ArtBg), "c"
+	LedSet 3, 5, StyleName(Style), "y"
+	LedSet 3, 6, "L/R FLIP: ART", "w"
 	LedSet 3, 7, "L MAGNA: STYLE", "w"
 End Sub
 
@@ -1840,6 +1871,7 @@ Sub Tick_Timer()
 	If Not GameOn Then
 		AttractT = AttractT + 1
 		If AttractT Mod 10 = 0 Then AttractLeds
+		LedScrollTick
 		' attract light show
 		If AttractT Mod 5 = 0 Then
 			For i = 0 To 5 : Array(LM0, LM1, LM2, LM3, LM4, LM5)(i).State = IIf((AttractT \ 5 + i) Mod 6 < 2, 1, 0) : Next
@@ -1965,6 +1997,7 @@ Sub Tick_Timer()
 	End If
 	' the plunger meter: the centre label shows the pull, gold in the precision sweet spot
 	If PlungerHeld Then LedSet 2, 0, String(Int(WebPull * 6 + 0.5), "|"), IIf(WebPull >= 0.62 And WebPull <= 0.78, "y", "c")
+	LedScrollTick
 	If T100 Mod 3 = 0 Then
 		UpdateDisplay
 		UpdateLights
