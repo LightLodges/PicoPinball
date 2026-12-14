@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { XRKit } from '../../xrkit/xrkit';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -351,6 +352,10 @@ interface HighContrastBallRig {
 
 export class PrismaticTableRenderer3D {
   private renderer: THREE.WebGLRenderer;
+  /** the WebXR kit, when the table runs in a headset (see tables-src/xrkit) */
+  public xr: XRKit | null = null;
+  /** the cabinet legs (VR stances stretch them to the room floor) */
+  public readonly cabinetLegs: THREE.Mesh[] = [];
   private composer: EffectComposer;
   private bloomPass: UnrealBloomPass;
   private scene: THREE.Scene;
@@ -1214,6 +1219,7 @@ export class PrismaticTableRenderer3D {
       leg.position.set(lx, -2.75, lz);
       leg.castShadow = true;
       this.tableGroup.add(leg);
+      this.cabinetLegs.push(leg);
     }
 
     // 4. Left & Right 3D Cabinet Side Walls (flush with cabBase outer X = ±6.0 and spanning Z = -9.65..+9.82)
@@ -4971,6 +4977,16 @@ export class PrismaticTableRenderer3D {
     }
   }
 
+  public get glRenderer(): THREE.WebGLRenderer {
+    return this.renderer;
+  }
+  public get threeScene(): THREE.Scene {
+    return this.scene;
+  }
+  public get tableRoot(): THREE.Group {
+    return this.tableGroup;
+  }
+
   public render(engine: PinballTableEngine): void {
     if (this.contextLost) return;
 
@@ -5679,6 +5695,13 @@ export class PrismaticTableRenderer3D {
       } else {
         mp.group.visible = false;
       }
+    }
+
+    // In a headset: the XR kit renders both eyes (no post-processing in XR; the 2D HUD lives on its floating panel)
+    if (this.xr?.active) {
+      this.xr.update();
+      this.xr.render();
+      return;
     }
 
     // Render 3D scene via post-processing composer

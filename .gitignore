@@ -46,3 +46,6 @@ pids/
 
 # Review-preview build
 dist-preview/
+
+# the tables ship their built bundles (the arcade and VIVERSE serve them as they are)
+!public/tables/*/dist/

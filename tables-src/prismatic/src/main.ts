@@ -23,6 +23,8 @@ import {
 import { PrismaticTableRenderer3D } from './renderer3d';
 import { GameModeId, GameStateSnapshot, LeaderboardEntry, PlayerCount, SavedData, UpgradeKey } from './types';
 import { ArcadeUIController } from './ui';
+import { XRKit } from '../../xrkit/xrkit';
+import * as THREE from 'three';
 
 class PrismaticPinballApp {
   private canvas: HTMLCanvasElement;
@@ -123,7 +125,73 @@ class PrismaticPinballApp {
     registerAutoSave(() => this.buildSavePayload());
     this.registerWindowGameHandle();
 
-    requestAnimationFrame((ts) => this.loop(ts));
+    this.setUpXR();
+    // setAnimationLoop runs on the page's frames and, in a headset, on the headset's frames
+    this.renderer3d.glRenderer.setAnimationLoop((ts) => this.loop(ts));
+  }
+
+  /** VR: the XR kit (tables-src/xrkit) with PRISMATIC's playfield, room, controls and score panel. */
+  private setUpXR(): void {
+    const r3 = this.renderer3d;
+    const BOARD_W = 10.8;
+    const xr = new XRKit({
+      renderer: r3.glRenderer,
+      scene: r3.threeScene,
+      playfield: { frontCenter: new THREE.Vector3(0, 0, 9), width: BOARD_W, length: 18 },
+      room: {
+        floorDepth: 3.65,
+        table: r3.tableRoot,
+        legs: r3.cabinetLegs.map((mesh) => ({ mesh, topY: -1.8 })),
+      },
+      stances: [
+        { name: 'Cabinet', playfieldWidthM: 0.51, frontHeightM: 0.9, standM: 0.24 },
+        { name: 'Tabletop', playfieldWidthM: 1.5, frontHeightM: 0.82, standM: 0.35 },
+        { name: 'Overlook', playfieldWidthM: 2.2, frontHeightM: 0.5, standM: 0.2 },
+      ],
+      flipper: (side, down) => {
+        this.audio.unlock();
+        this.engine.setFlipper(side, down);
+      },
+      plunger: (down) => {
+        if (this.engine.screen === 'playing') this.engine.setPlungerCharge(down);
+      },
+      nudge: () => this.engine.nudgeTable(),
+      start: (players) => {
+        if (this.engine.screen !== 'playing') this.startNewGame(players);
+      },
+      hud: () => {
+        const e = this.engine;
+        const p = e.activePlayer;
+        const mode = GAME_MODES.find((m) => m.id === e.activeModeId);
+        const t = e.telemetry;
+        const pop = e.popups.length ? e.popups[e.popups.length - 1].text : '';
+        return {
+          title: e.playerCount === 2 ? `PRISMATIC  P${e.activePlayerIndex + 1}` : 'PRISMATIC',
+          score: p.score.toLocaleString('en-US'),
+          accent: '#7ff6ff',
+          playing: e.screen === 'playing',
+          lines:
+            e.screen === 'playing'
+              ? [
+                  { text: `BALL ${p.ball}/${p.maxBalls}   ${p.multiplier}X   ${mode ? mode.name.toUpperCase() : ''}`, color: '#ffd400' },
+                  { text: `VAULT ${p.vaultOpen ? 'OPEN' : `${p.vaultRampHits} RAMPS`}   LOCKS ${p.locksLit}/3`, color: '#39ff14' },
+                  { text: `PORTAL ${Math.round(p.portalCharge)}%   SOURCE ${Math.round(p.prismaticCharge)}%`, color: '#7ff6ff' },
+                  { text: `WIZARD ${t.wizardProgress}/6 MODES${t.wizardModeReady ? '  READY' : ''}`, color: '#ff6fd3' },
+                ]
+              : [
+                  { text: e.screen === 'gameover' ? 'GAME OVER' : 'ART & DESIGN BY EVO', color: '#ffd400' },
+                  { text: 'PULL A TRIGGER OR PINCH ON START', color: '#cfe6ff' },
+                  { text: 'B / Y: SWITCH VIEW', color: '#cfe6ff' },
+                ],
+          message: pop,
+        };
+      },
+      onActiveChange: (active) => {
+        document.body.classList.toggle('in-xr', active);
+      },
+      fonts: { display: 'Audiowide, system-ui, sans-serif', body: '"Chakra Petch", system-ui, sans-serif' },
+    });
+    this.renderer3d.xr = xr;
   }
 
   private saveLeaderboardScore(rawInitials: string, rawScore: number): LeaderboardEntry | null {
@@ -467,8 +535,6 @@ class PrismaticPinballApp {
       this.hudSyncTimer = 0;
       this.ui.syncHUD();
     }
-
-    requestAnimationFrame((nextTs) => this.loop(nextTs));
   }
 
   private buildStateSnapshot(): GameStateSnapshot {
