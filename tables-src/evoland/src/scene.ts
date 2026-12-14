@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { XRKit } from '../../xrkit/xrkit';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -3641,7 +3642,15 @@ export class PinballScene {
     }
   }
 
+  /** the WebXR kit, when the table runs in a headset (see tables-src/xrkit) */
+  public xr: XRKit | null = null;
+
   public render(): void {
+    if (this.xr?.active) {
+      this.xr.update();
+      this.xr.render();
+      return;
+    }
     this.composer.render();
   }
 

@@ -92,6 +92,10 @@ export class XRKit {
   private fadeLevel = 0;
   private fadeTarget = 0;
   private lastUpdate = 0;
+  private heightOffsetM = 0;
+  private stickTilted = false;
+  private shadowFrame = 0;
+  private shadowAuto = true;
   private pendingStance = -1;
   private rays: THREE.Line[] = [];
   private cursor: THREE.Mesh;
@@ -215,6 +219,11 @@ export class XRKit {
       /* not every runtime has foveation */
     }
     this.session = session;
+    this.softenPoints(true);
+    // two eyes at 72-90 fps: refresh the shadow map every 4th frame rather than every frame
+    this.shadowAuto = r.shadowMap.autoUpdate;
+    r.shadowMap.autoUpdate = false;
+    r.shadowMap.needsUpdate = true;
     this.rig.visible = true;
     this.applyStance(this.stanceIndex);
     session.addEventListener('end', () => this.onEnd());
@@ -231,6 +240,8 @@ export class XRKit {
     this.fitRoom(null);
     this.rig.visible = false;
     this.h.renderer.xr.enabled = false;
+    this.h.renderer.shadowMap.autoUpdate = this.shadowAuto;
+    this.softenPoints(false);
     for (const side of ['left', 'right'] as Side[]) this.h.flipper(side, false);
     if (this.launchHeld) this.h.plunger(false);
     this.launchHeld = false;
@@ -256,20 +267,21 @@ export class XRKit {
     this.rig.scale.setScalar(unitsPerM);
     // the player faces the table: rig -Z (forward) points away from the player toward the table
     this.rig.rotation.set(0, Math.atan2(toward.x, toward.z), 0);
+    const frontH = Math.max(0.3, s.frontHeightM + this.heightOffsetM);
     this.rig.position.set(
       f.x + toward.x * s.standM * unitsPerM,
-      f.y - s.frontHeightM * unitsPerM,
+      f.y - frontH * unitsPerM,
       f.z + toward.z * s.standM * unitsPerM,
     );
     // the score panel floats beside the table's left edge, a little above it, turned toward the player
     const lengthM = (this.h.playfield.length ?? this.h.playfield.width * 1.7) / unitsPerM;
     const px = -(s.playfieldWidthM / 2 + 0.3);
     const pz = -(s.standM + Math.min(lengthM * 0.4, 0.75));
-    this.panel.position.set(px, Math.max(s.frontHeightM + 0.4, 1.1), pz);
+    this.panel.position.set(px, Math.max(frontH + 0.4, 1.1), pz);
     this.panel.rotation.set(-0.12, Math.atan2(-px, -pz) * 0.85, 0, 'YXZ');
     this.panel.scale.setScalar(Math.min(1.6, Math.max(1, Math.hypot(px, pz) / 0.9)));
     this.rig.updateMatrixWorld(true);
-    this.fitRoom(f.y - s.frontHeightM * unitsPerM);
+    this.fitRoom(f.y - frontH * unitsPerM);
     s.apply?.();
     this.lastHudKey = '';
   }
@@ -336,6 +348,7 @@ export class XRKit {
       const side = this.handed(src);
       this.flipping.set(src, side);
       this.h.flipper(side, true);
+      this.pulse(src, 0.6, 20);
     } else {
       const b = this.pressedButton.get(src);
       if (b) {
@@ -400,8 +413,75 @@ export class XRKit {
       if (edge(BTN.a)) this.launch(true);
       if (release(BTN.a)) this.launch(false);
       if (edge(BTN.b)) this.cycleStance();
-      if (edge(BTN.thumbstick)) this.applyStance(this.stanceIndex);
+      if (edge(BTN.thumbstick)) {
+        this.heightOffsetM = 0;
+        this.applyStance(this.stanceIndex);
+      }
+      // left thumbstick up / down: raise or lower the table in 5 cm steps (for seated play or tall players)
+      if (src.handedness === 'left') {
+        const y = gp.axes[3] ?? 0;
+        const tilted = Math.abs(y) > 0.7;
+        if (tilted && !this.stickTilted) {
+          this.heightOffsetM = Math.max(-0.45, Math.min(0.45, this.heightOffsetM + (y < 0 ? 0.05 : -0.05)));
+          this.applyStance(this.stanceIndex);
+        }
+        this.stickTilted = tilted;
+      }
       this.prevButtons.set(src, now);
+    }
+  }
+
+  /**
+   * Square point sprites (dust motes, stars, rain drawn as THREE.Points without a texture) read as floating squares
+   * once your head is among them, so in VR they get a soft round dot at half size; restored on exit.
+   */
+  private pointsOrig = new Map<THREE.PointsMaterial, { size: number; map: THREE.Texture | null; depthWrite: boolean; transparent: boolean }>();
+  private dotTex: THREE.Texture | null = null;
+  private softenPoints(on: boolean): void {
+    if (!on) {
+      for (const [m, o] of this.pointsOrig) {
+        m.size = o.size;
+        m.map = o.map;
+        m.depthWrite = o.depthWrite;
+        m.transparent = o.transparent;
+        m.needsUpdate = true;
+      }
+      this.pointsOrig.clear();
+      return;
+    }
+    if (!this.dotTex) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d')!;
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.45, 'rgba(255,255,255,0.55)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+      this.dotTex = new THREE.CanvasTexture(c);
+      this.dotTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    this.h.scene.traverse((o) => {
+      const m = (o as THREE.Points).isPoints ? ((o as THREE.Points).material as THREE.PointsMaterial) : null;
+      if (!m || !(m as THREE.PointsMaterial).isPointsMaterial || m.map || this.pointsOrig.has(m)) return;
+      this.pointsOrig.set(m, { size: m.size, map: m.map, depthWrite: m.depthWrite, transparent: m.transparent });
+      m.map = this.dotTex;
+      m.size *= 0.5;
+      m.transparent = true;
+      m.depthWrite = false;
+      m.needsUpdate = true;
+    });
+  }
+
+  /** a short buzz on the controller (no-op for hands and runtimes without haptics) */
+  private pulse(src: XRInputSource, strength: number, ms: number): void {
+    const act = (src.gamepad as (Gamepad & { hapticActuators?: { pulse?(v: number, d: number): Promise<boolean> }[] }) | undefined)
+      ?.hapticActuators?.[0];
+    try {
+      void act?.pulse?.(strength, ms);
+    } catch {
+      /* haptics are optional */
     }
   }
 
@@ -441,6 +521,7 @@ export class XRKit {
     const frame = this.h.renderer.xr.getFrame();
     const ref = this.h.renderer.xr.getReferenceSpace();
     this.pollButtons();
+    if (++this.shadowFrame % 4 === 0) this.h.renderer.shadowMap.needsUpdate = true;
 
     // fade through black for stance switches (about a fifth of a second each way, whatever the frame rate)
     const now = performance.now();

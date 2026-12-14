@@ -1,6 +1,6 @@
 // VIVERSE build: stands in for Pillowfort's hosted storage so saves and the leaderboard live in this browser.
 (function () {
-  var PREFIX = 'prismatic:';
+  var PREFIX = (document.currentScript && document.currentScript.getAttribute('data-prefix')) || 'table:';
   var mem = {};
   function ls() { try { return window.localStorage; } catch (e) { return null; } }
   function read(k) { var s = ls(); try { var v = s ? s.getItem(PREFIX + k) : mem[k]; return v == null ? undefined : JSON.parse(v); } catch (e) { return undefined; } }

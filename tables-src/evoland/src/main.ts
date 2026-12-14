@@ -5,6 +5,8 @@ import { PinballHaptics } from './haptics';
 import { PinballPhysics } from './physics';
 import { PinballScene } from './scene';
 import { PinballUI } from './ui';
+import { TABLE } from './tableConfig';
+import { XRKit } from '../../xrkit/xrkit';
 import { CameraViewMode, EasterEggId } from './types';
 import {
   insertHighScore,
@@ -704,7 +706,6 @@ async function bootstrap(): Promise<void> {
   let wasIntroActive = false;
 
   const animate = (now: number): void => {
-    requestAnimationFrame(animate);
     timer.update(now);
     const dt = Math.min(timer.getDelta(), 0.05);
 
@@ -747,7 +748,73 @@ async function bootstrap(): Promise<void> {
     pinballScene.render();
   };
 
-  requestAnimationFrame(animate);
+  // VR: the shared XR kit with Evoland's playfield, park, controls and score panel
+  {
+    const slope = TABLE.slopeAngle;
+    const frontZ = TABLE.halfL;
+    const frontCenter = new THREE.Vector3(0, -frontZ * Math.sin(slope), frontZ * Math.cos(slope));
+    pinballScene.xr = new XRKit({
+      renderer: pinballScene.renderer,
+      scene: pinballScene.scene,
+      playfield: { frontCenter, width: TABLE.width, length: TABLE.length },
+      room: { floorDepth: frontCenter.y - -4.2, table: pinballScene.tableGroup },
+      stances: [
+        { name: 'Cabinet', playfieldWidthM: 0.56, frontHeightM: 0.9, standM: 0.24 },
+        { name: 'Tabletop', playfieldWidthM: 1.6, frontHeightM: 0.82, standM: 0.35 },
+        { name: 'Overlook', playfieldWidthM: 2.4, frontHeightM: 0.5, standM: 0.2 },
+      ],
+      flipper: (side, down) => {
+        unlockAllAudio();
+        physics.setFlipperInput(side, down);
+      },
+      plunger: (down) => {
+        if (pinballScene.isIntroActive()) {
+          if (down) skipIntro();
+          return;
+        }
+        if (physics.screen !== 'playing') return;
+        if (down) {
+          if (!physics.plungerHeld) physics.beginPlungerHold();
+        } else if (physics.plungerHeld) {
+          physics.plungerHeld = false;
+          physics.launchPlunger();
+        }
+      },
+      nudge: () => physics.nudge((Math.random() - 0.5) * 0.8, -1),
+      start: () => {
+        if (physics.screen !== 'playing') startGame(true);
+      },
+      hud: () => {
+        const s = physics.getSnapshot();
+        const playing = s.screen === 'playing';
+        const evo = (['E', 'V', 'O'] as const).map((k) => (s.evoLetters[k] ? k : '·')).join(' ');
+        return {
+          title: 'EVOLAND',
+          score: s.score.toLocaleString('en-US'),
+          accent: '#fde68a',
+          playing,
+          lines: playing
+            ? [
+                { text: `BALLS ${s.lives}   ${s.multiplier}X   COMBO ${s.comboCount}`, color: '#fde68a' },
+                { text: `E V O  ${evo}   RIDES ${s.ridesCompleted.length}/${s.totalRides}`, color: '#5eead4' },
+                { text: `LOCKS ${s.lockedBalls}/${s.locksRequired}   CAPITAL ${s.tycoonCapital.toLocaleString('en-US')}`, color: '#fb923c' },
+                { text: s.boardingRideName ? `BOARDING ${s.boardingRideName.toUpperCase()}` : s.lockObjectiveText.toUpperCase(), color: '#f9a8d4' },
+              ]
+            : [
+                { text: s.screen === 'gameover' ? 'GAME OVER' : 'ART & DESIGN BY EVO', color: '#fde68a' },
+                { text: 'PULL A TRIGGER OR PINCH ON START', color: '#e0f2fe' },
+                { text: 'B / Y: SWITCH VIEW', color: '#e0f2fe' },
+              ],
+          message: s.lastCallout,
+        };
+      },
+      onActiveChange: (active) => document.body.classList.toggle('in-xr', active),
+      fonts: { display: 'Audiowide, system-ui, sans-serif', body: 'ChakraPetch, system-ui, sans-serif' },
+    });
+  }
+
+  // setAnimationLoop runs on the page's frames and, in a headset, on the headset's frames
+  pinballScene.renderer.setAnimationLoop(animate);
 }
 
 void bootstrap();
