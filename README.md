@@ -163,7 +163,11 @@ Every table builds the shared WebXR kit (`tables-src/xrkit/xrkit.ts`) into its o
 | View, exit | B / Y, or the panel | Pinch or poke the panel |
 | Table height | Left stick up / down in 5 cm steps; stick press resets | |
 
-On the Tabletop and Overlook views the table is too wide to reach both sides, so the flipper buttons and the knob stand on a small console at hand height in front of you. A floating panel beside the table shows the score, ball and goals. Hand and controller poses are read on the device only, to drive input.
+**Rumble** (controllers): every table's own events rumble the controllers: bumpers, slingshots, targets, rollovers, spinners, rail hits (on the side they happen), the launch (right hand, stronger with more pull), ramps and orbits, locks, ball saves, nudges, tilt warnings and tilt, drains, skill shots, jackpots, extra balls and multiball. Stronger patterns aren't cut off by weaker ones, and a short cooldown keeps fast rallies from becoming a constant buzz. The panel's RUMBLE button cycles FULL / LOW / OFF, remembered on the device. Hands have no motors, so hand players get the glowing buttons and the sound instead.
+
+**Meta VR Glasses field of view** (70° x 66°, with essentials kept in the recommended 58° x 54° design area): the **Cabinet** and **Tabletop** views are sized so the whole playfield sits inside the design area when your eyes rest on it. Cabinet adds a text-only glance strip over the apron (score, ball and the current callout, plus a VIEW button) right where your eyes rest; on Tabletop the score panel itself sits inside the design area. **Overlook** is deliberately bigger than that view (a look-around view); on the glasses, stay on Cabinet or Tabletop. Placement is by angle in 3D, never by screen pixels. `tools/xr/fov-report.mjs <table folder>` prints every element's angle from where the eyes rest, per view.
+
+On the Tabletop and Overlook views the table is too wide to reach both sides, so the flipper buttons and the knob stand on a small console at hand height in front of you. A floating panel beside the table shows the score, ball, goals and buttons. Hand and controller poses are read on the device only, to drive input.
 
 Tested in the IWER headset emulator (Quest 3 profile) with controllers and with hands: all four tables enter VR, start, launch, flip, score and switch views; hands press both side buttons, pull the knob to launch and shove to nudge.
 **Not yet tested on a Pico or Quest headset**; frame rate, hand-button timing and the bigger views need a real device check.

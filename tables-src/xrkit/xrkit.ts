@@ -9,7 +9,10 @@
  * - hand tracking (Quest, Pico): press the flipper buttons on the cabinet sides with a fingertip, pinch the plunger
  *   knob and pull it toward you to launch (pull distance sets the power), shove the cabinet's front with an open palm
  *   to nudge; pinch or poke the floating panel's buttons;
- * - a floating score panel beside the table, with buttons you can point at or poke.
+ * - a floating score panel beside the table, with buttons you can point at or poke;
+ * - a glance strip on the cabinet's lockdown bar (or the console) with the score, ball and current callout, so the
+ *   essentials sit near where the eyes rest on the playfield: inside Meta's recommended 58° x 54° design area for
+ *   the Meta VR Glasses' narrower view (70° x 66°), and with a second way to switch views.
  *
  * Comfort: the player never moves on their own; a stance switch fades through black; no strobing.
  */
@@ -17,6 +20,63 @@ import * as THREE from 'three';
 
 export type Side = 'left' | 'right';
 
+/**
+ * Controller rumble patterns shared by all four tables (names follow Evoland's own haptics). Each step is
+ * [strength 0..1, milliseconds on, milliseconds off before the next step]. Hands have no motors, so hand players
+ * get the button glow and the sound instead.
+ */
+export type XRHapticPattern =
+  | 'flipper_press'
+  | 'flipper_hit'
+  | 'bumper'
+  | 'slingshot'
+  | 'target'
+  | 'drop_target'
+  | 'rollover'
+  | 'spinner'
+  | 'rail'
+  | 'launch'
+  | 'ramp'
+  | 'lock'
+  | 'ball_save'
+  | 'nudge'
+  | 'tilt_warning'
+  | 'tilt'
+  | 'drain'
+  | 'skill_shot'
+  | 'jackpot'
+  | 'extra_ball'
+  | 'multiball';
+type HapticStep = [number, number, number];
+const HAPTICS: Record<XRHapticPattern, { steps: HapticStep[]; priority: number; cooldownMs: number }> = {
+  flipper_press: { steps: [[0.35, 22, 0]], priority: 1, cooldownMs: 30 },
+  flipper_hit: { steps: [[0.55, 34, 0]], priority: 2, cooldownMs: 35 },
+  bumper: { steps: [[0.7, 45, 0]], priority: 2, cooldownMs: 30 },
+  slingshot: { steps: [[0.62, 28, 22], [0.42, 24, 0]], priority: 2, cooldownMs: 35 },
+  target: { steps: [[0.5, 36, 0]], priority: 2, cooldownMs: 30 },
+  drop_target: { steps: [[0.58, 40, 0]], priority: 2, cooldownMs: 30 },
+  rollover: { steps: [[0.22, 16, 0]], priority: 1, cooldownMs: 40 },
+  spinner: { steps: [[0.16, 12, 0]], priority: 1, cooldownMs: 45 },
+  rail: { steps: [[0.3, 20, 0]], priority: 1, cooldownMs: 60 },
+  launch: { steps: [[0.9, 70, 0]], priority: 3, cooldownMs: 120 },
+  ramp: { steps: [[0.4, 30, 30], [0.55, 34, 30], [0.72, 44, 0]], priority: 3, cooldownMs: 80 },
+  lock: { steps: [[0.6, 50, 60], [0.85, 80, 0]], priority: 4, cooldownMs: 150 },
+  ball_save: { steps: [[0.5, 40, 50], [0.5, 40, 0]], priority: 3, cooldownMs: 200 },
+  nudge: { steps: [[0.75, 70, 0]], priority: 3, cooldownMs: 90 },
+  tilt_warning: { steps: [[1, 140, 110], [1, 140, 0]], priority: 5, cooldownMs: 300 },
+  tilt: { steps: [[1, 600, 0]], priority: 6, cooldownMs: 600 },
+  drain: { steps: [[0.6, 90, 60], [0.35, 160, 0]], priority: 4, cooldownMs: 300 },
+  skill_shot: { steps: [[0.6, 40, 40], [0.8, 50, 40], [1, 90, 0]], priority: 4, cooldownMs: 150 },
+  jackpot: { steps: [[0.8, 60, 40], [0.9, 60, 40], [1, 120, 0]], priority: 5, cooldownMs: 150 },
+  extra_ball: { steps: [[0.8, 60, 40], [0.9, 60, 40], [1, 120, 0]], priority: 5, cooldownMs: 200 },
+  multiball: { steps: [[1, 80, 50], [1, 80, 50], [1, 180, 0]], priority: 5, cooldownMs: 200 },
+};
+export type XRHapticSide = 'left' | 'right' | 'both';
+/** a table's own event (a sound method, usually) and the rumble it gets; return null for no rumble */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type XRHapticTap = (...args: any[]) => XRHapticPattern | [XRHapticPattern, number?, XRHapticSide?] | null;
+
+/** What the floating panel shows. */
 export interface XRHud {
   title: string;
   /** big line, usually the score */
@@ -155,6 +215,14 @@ export class XRKit {
   private knobSpring = 0;
   private handState = new Map<XRInputSource, { tips: THREE.Vector3[]; pinch: THREE.Vector3 | null; palm: THREE.Vector3 | null; open: boolean; palmPrev: THREE.Vector3 | null; vz: number }>();
   private shoveCooldown = 0;
+  // glance strip (score, ball, callout, VIEW) on the lockdown bar / console
+  private stripCanvas: HTMLCanvasElement;
+  private stripCtx: CanvasRenderingContext2D;
+  private stripTex: THREE.CanvasTexture;
+  private strip: THREE.Mesh;
+  private static STRIP_W = 0.36;
+  private static STRIP_H = 0.072;
+  private static STRIP_VIEW_U = 0.8; // the right fifth of the strip is its VIEW button
   /** counts of hand actions, for tests (?xrtest exposes the kit as window.__xrkit) */
   readonly stats = { buttonFlips: { left: 0, right: 0 }, knobFires: 0, lastPower: 0, shoves: 0 };
 
@@ -247,6 +315,21 @@ export class XRKit {
     ball.position.z = 0.025;
     this.knob.add(rod, ball);
     this.deck.add(this.knob);
+    this.stripCanvas = document.createElement('canvas');
+    this.stripCanvas.width = 1024;
+    this.stripCanvas.height = 205;
+    this.stripCtx = this.stripCanvas.getContext('2d')!;
+    this.stripTex = new THREE.CanvasTexture(this.stripCanvas);
+    this.stripTex.colorSpace = THREE.SRGBColorSpace;
+    this.stripTex.anisotropy = 4;
+    this.strip = new THREE.Mesh(
+      new THREE.PlaneGeometry(XRKit.STRIP_W, XRKit.STRIP_H),
+      new THREE.MeshBasicMaterial({ map: this.stripTex, transparent: true, toneMapped: false, fog: false }),
+    );
+    this.strip.name = 'xr-glance-strip';
+    this.strip.renderOrder = 21;
+    this.strip.visible = false;
+    this.rig.add(this.strip);
     this.deck.visible = false;
     this.rig.add(this.deck);
 
@@ -470,6 +553,7 @@ export class XRKit {
     r.shadowMap.needsUpdate = true;
     this.rig.visible = true;
     this.deck.visible = true;
+    this.strip.visible = true;
     this.buildSlab();
     for (const o of this.standParts) o.visible = true;
     this.applyStance(this.stanceIndex);
@@ -501,6 +585,7 @@ export class XRKit {
     for (const side of ['left', 'right'] as Side[]) this.flipPressed[side] = false;
     this.handState.clear();
     this.deck.visible = false;
+    this.strip.visible = false;
     for (const o of this.standParts) o.visible = false;
     this.flipping.clear();
     this.pressedButton.clear();
@@ -615,7 +700,8 @@ export class XRKit {
     } else {
       this.deckW = 0.6;
       const y = Math.min(1.0, Math.max(0.86, frontH - 0.02));
-      this.deck.position.set(0, y, -Math.max(0.18, s.standM - 0.1));
+      // within arm's reach, even when the table itself stands further off
+      this.deck.position.set(0, y, -Math.max(0.18, Math.min(s.standM - 0.1, 0.4)));
       this.knobFaceZ = 0.07;
       this.deckBody.visible = true;
       this.deckBody.scale.set(this.deckW, 1, 1);
@@ -625,8 +711,21 @@ export class XRKit {
     }
     this.flipBtns.left.position.set(-this.deckW / 2 - 0.006, 0, 0);
     this.flipBtns.right.position.set(this.deckW / 2 + 0.006, 0, 0);
-    this.knobRest.set(this.deckW / 2 - 0.07, onCabinet ? -0.075 : -0.005, this.knobFaceZ + 0.04);
+    this.knobRest.set(this.deckW / 2 - 0.07, onCabinet ? -0.05 : -0.005, this.knobFaceZ + 0.04);
     this.knob.position.copy(this.knobRest);
+
+    // the glance strip floats just over the apron, between the front rail and the flippers' tips, tilted toward the
+    // eyes: where the eyes rest during play, and below the sightline to the flippers. It is text only, with no card
+    // behind it, so the table's own art and front plate stay in view.
+    // On the bigger views the table's front wall would hide the apron, and the side panel already sits inside the
+    // design area, so there the strip lies on the console instead.
+    const eyeY = 1.6;
+    const lengthM2 = (this.h.playfield.length ?? this.h.playfield.width * 1.7) / unitsPerM;
+    if (onCabinet) this.strip.position.set(0, frontH + 0.03, -(s.standM + Math.min(0.08, lengthM2 * 0.065)));
+    else this.strip.position.copy(this.deck.position).add(new THREE.Vector3(0, 0.05, 0));
+    const dist = Math.hypot(eyeY - this.strip.position.y, this.strip.position.z);
+    this.strip.scale.setScalar(Math.min(1.6, Math.max(1, dist / 0.75)));
+    this.strip.rotation.set(-Math.atan2(eyeY - this.strip.position.y, -this.strip.position.z), 0, 0);
   }
 
   private static TIP_JOINTS = ['thumb-tip', 'index-finger-tip', 'middle-finger-tip', 'ring-finger-tip'];
@@ -814,7 +913,7 @@ export class XRKit {
       const side = this.handed(src);
       this.flipping.set(src, side);
       this.h.flipper(side, true);
-      this.pulse(src, 0.6, 20);
+      this.haptic('flipper_press', 1, side);
     } else {
       const b = this.pressedButton.get(src);
       if (b) {
@@ -862,6 +961,7 @@ export class XRKit {
     if (id === 'start1') this.h.start(1);
     else if (id === 'start2') this.h.start(2);
     else if (id === 'nudge') this.h.nudge();
+    else if (id === 'rumble') this.cycleRumble();
     else if (id === 'view') this.cycleStance();
     else if (id === 'exit') this.session?.end();
     this.lastHudKey = '';
@@ -1037,6 +1137,101 @@ export class XRKit {
     return c;
   }
 
+  // ------------------------------------------------------------------ rumble
+  /** FULL, LOW or OFF; the panel's RUMBLE button cycles it and the choice is remembered on this device */
+  private rumbleLevel: 'FULL' | 'LOW' | 'OFF' = (() => {
+    try {
+      const v = localStorage.getItem('xrkit:rumble');
+      return v === 'LOW' || v === 'OFF' ? v : 'FULL';
+    } catch {
+      return 'FULL';
+    }
+  })();
+  private hapticLast = new Map<XRHapticPattern, number>();
+  private hapticBusy: Record<'left' | 'right', { until: number; priority: number }> = {
+    left: { until: 0, priority: 0 },
+    right: { until: 0, priority: 0 },
+  };
+  /** counts of rumbles sent, by pattern (for tests) */
+  readonly hapticLog: Partial<Record<XRHapticPattern, number>> = {};
+
+  /**
+   * Rumble the controllers with one of the shared patterns, only while in VR. intensity scales the strength
+   * (0.2..1.25, like Evoland's), side picks a hand. A stronger pattern already playing on a hand is not cut off
+   * by a weaker one, and each pattern has a short cooldown so a spinner or a fast bumper rally stays a texture,
+   * not a constant buzz.
+   */
+  haptic(pattern: XRHapticPattern, intensity = 1, side: XRHapticSide = 'both'): void {
+    const session = this.session;
+    if (!session || this.rumbleLevel === 'OFF') return;
+    const def = HAPTICS[pattern];
+    if (!def) return;
+    const now = performance.now();
+    if (now - (this.hapticLast.get(pattern) ?? -1e9) < def.cooldownMs) return;
+    this.hapticLast.set(pattern, now);
+    const scale = Math.max(0.2, Math.min(1.25, intensity)) * (this.rumbleLevel === 'LOW' ? 0.5 : 1);
+    const total = def.steps.reduce((t, [, on, off]) => t + on + off, 0);
+    let sent = false;
+    for (const src of session.inputSources) {
+      if (src.hand || !src.gamepad) continue;
+      const hand = src.handedness === 'left' ? 'left' : 'right';
+      if (side !== 'both' && side !== hand) continue;
+      const busy = this.hapticBusy[hand];
+      if (now < busy.until && def.priority < busy.priority) continue;
+      busy.until = now + total;
+      busy.priority = def.priority;
+      sent = true;
+      let t = 0;
+      for (const [v, on, off] of def.steps) {
+        const value = Math.min(1, v * scale);
+        if (t === 0) this.pulse(src, value, on);
+        else window.setTimeout(() => this.session && this.pulse(src, value, on), t);
+        t += on + off;
+      }
+    }
+    if (sent) this.hapticLog[pattern] = (this.hapticLog[pattern] ?? 0) + 1;
+  }
+
+  /**
+   * Hook a table's own event methods (its sound calls fire at exactly the moments that should rumble) without
+   * changing them: each named method still runs as before, then rumbles as mapped while in VR.
+   */
+  tap(target: object, map: Record<string, XRHapticTap>): void {
+    const obj = target as Record<string, unknown>;
+    for (const [name, toPattern] of Object.entries(map)) {
+      const orig = obj[name];
+      if (typeof orig !== 'function') {
+        console.warn(`[xrkit] no ${name}() to rumble on`);
+        continue;
+      }
+      obj[name] = (...args: unknown[]) => {
+        const out = (orig as (...a: unknown[]) => unknown).apply(target, args);
+        if (this.session) {
+          try {
+            const r = toPattern(...args);
+            if (r) {
+              if (Array.isArray(r)) this.haptic(r[0], r[1] ?? 1, r[2] ?? 'both');
+              else this.haptic(r);
+            }
+          } catch {
+            /* a rumble never breaks the game */
+          }
+        }
+        return out;
+      };
+    }
+  }
+
+  private cycleRumble(): void {
+    this.rumbleLevel = this.rumbleLevel === 'FULL' ? 'LOW' : this.rumbleLevel === 'LOW' ? 'OFF' : 'FULL';
+    try {
+      localStorage.setItem('xrkit:rumble', this.rumbleLevel);
+    } catch {
+      /* not remembered: fine */
+    }
+    this.haptic('bumper', 1, 'both'); // a sample of the new level (nothing when OFF)
+  }
+
   /** a short buzz on the controller (no-op for hands and runtimes without haptics) */
   private pulse(src: XRInputSource, strength: number, ms: number): void {
     const act = (src.gamepad as (Gamepad & { hapticActuators?: { pulse?(v: number, d: number): Promise<boolean> }[] }) | undefined)
@@ -1068,6 +1263,8 @@ export class XRKit {
 
   private buttonAt(ray: THREE.Ray): { id: string; point: THREE.Vector3 } | null {
     this.raycaster.ray.copy(ray);
+    const sh = this.strip.visible ? this.raycaster.intersectObject(this.strip, false) : [];
+    if (sh.length && sh[0].uv) return { id: sh[0].uv.x >= XRKit.STRIP_VIEW_U ? 'view' : '', point: sh[0].point };
     const hits = this.raycaster.intersectObject(this.panel, false);
     if (!hits.length || !hits[0].uv) return null;
     const u = hits[0].uv.x * this.panelCanvas.width;
@@ -1197,7 +1394,7 @@ export class XRKit {
 
   private drawPanel(): void {
     const hud = this.h.hud();
-    const key = JSON.stringify(hud) + this.hover + this.stanceIndex + (this.handState.size > 0);
+    const key = JSON.stringify(hud) + this.hover + this.stanceIndex + (this.handState.size > 0) + this.rumbleLevel;
     if (key === this.lastHudKey) return;
     this.lastHudKey = key;
     const c = this.panelCtx;
@@ -1243,16 +1440,18 @@ export class XRKit {
           { id: 'launch', label: 'LAUNCH' },
           { id: 'nudge', label: 'NUDGE' },
           { id: 'view', label: 'VIEW' },
-          { id: 'exit', label: 'EXIT VR' },
+          { id: 'rumble', label: `RUMBLE\n${this.rumbleLevel}` },
+          { id: 'exit', label: 'EXIT\nVR' },
         ]
       : [
           { id: 'start1', label: 'START 1P' },
           { id: 'start2', label: '2P' },
           { id: 'view', label: 'VIEW' },
-          { id: 'exit', label: 'EXIT VR' },
+          { id: 'rumble', label: `RUMBLE\n${this.rumbleLevel}` },
+          { id: 'exit', label: 'EXIT\nVR' },
         ];
-    const bw = (W - 88 - 3 * 20) / 4;
-    this.panelButtons = defs.map((d, k) => ({ ...d, x: 44 + k * (bw + 20), y: H - 150, w: bw, h: 104 }));
+    const bw = (W - 88 - (defs.length - 1) * 16) / defs.length;
+    this.panelButtons = defs.map((d, k) => ({ ...d, x: 44 + k * (bw + 16), y: H - 150, w: bw, h: 104 }));
     for (const b of this.panelButtons) {
       const hot = this.hover === b.id;
       c.fillStyle = hot ? accent : 'rgba(255,255,255,0.08)';
@@ -1265,7 +1464,13 @@ export class XRKit {
       c.font = `700 32px ${display}`;
       c.textBaseline = 'middle';
       c.textAlign = 'center';
-      c.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
+      const parts = b.label.split('\n');
+      if (parts.length > 1) {
+        c.font = `700 26px ${display}`;
+        c.fillText(this.fit(c, parts[0], b.w - 14), b.x + b.w / 2, b.y + b.h / 2 - 17);
+        c.font = `700 30px ${display}`;
+        c.fillText(this.fit(c, parts[1], b.w - 14), b.x + b.w / 2, b.y + b.h / 2 + 19);
+      } else c.fillText(this.fit(c, b.label, b.w - 14), b.x + b.w / 2, b.y + b.h / 2);
       c.textAlign = 'left';
       c.textBaseline = 'top';
     }
@@ -1276,6 +1481,50 @@ export class XRKit {
       : 'TRIGGERS: FLIP   RIGHT GRIP: LAUNCH   LEFT GRIP: NUDGE';
     c.fillText(this.fit(c, `VIEW: ${this.stanceName.toUpperCase()}   ${help}`, W - 88), 44, H - 40);
     this.panelTex.needsUpdate = true;
+    this.drawStrip(hud, accent, display, body);
+  }
+
+  /** score, ball and the current callout, big enough to read at a glance (about 3° tall text at arm's length) */
+  private drawStrip(hud: XRHud, accent: string, display: string, body: string): void {
+    const c = this.stripCtx;
+    const W = this.stripCanvas.width;
+    const H = this.stripCanvas.height;
+    const vx = W * XRKit.STRIP_VIEW_U;
+    c.clearRect(0, 0, W, H);
+    // outlined text, no card: legible over any art without covering it
+    const text = (t: string, x: number, y: number, font: string, color: string, maxW: number, align: CanvasTextAlign = 'left') => {
+      c.font = font;
+      c.textAlign = align;
+      const fitted = this.fit(c, t, maxW);
+      c.lineJoin = 'round';
+      c.lineWidth = 12;
+      c.strokeStyle = 'rgba(2, 3, 10, 0.92)';
+      c.strokeText(fitted, x, y);
+      c.fillStyle = color;
+      c.fillText(fitted, x, y);
+      c.textAlign = 'left';
+    };
+    c.textBaseline = 'middle';
+    text(hud.score, 24, H * 0.36, `700 88px ${display}`, '#ffffff', vx * 0.55);
+    if (hud.message) text(hud.message, 24, H * 0.8, `700 46px ${display}`, '#ffd400', vx - 48);
+    else if (hud.lines[0]) text(hud.lines[0].text, 24, H * 0.8, `600 42px ${body}`, hud.lines[0].color ?? '#cfe6ff', vx - 48);
+    const side = hud.playing ? hud.lines[1] : { text: hud.title, color: accent };
+    if (side && !hud.message) text(side.text, vx - 24, H * 0.36, `600 38px ${body}`, side.color ?? accent, vx * 0.4, 'right');
+    // VIEW: a small outlined pill (a target over 3° wide at arm's length)
+    const hot = this.hover === 'view';
+    c.fillStyle = hot ? accent : 'rgba(5, 7, 18, 0.55)';
+    this.round(c, vx, 24, W - vx - 20, H - 48, 22);
+    c.fill();
+    c.strokeStyle = accent;
+    c.lineWidth = 4;
+    c.stroke();
+    c.fillStyle = hot ? '#05070e' : '#ffffff';
+    c.font = `700 44px ${display}`;
+    c.textAlign = 'center';
+    c.fillText('VIEW', vx + (W - vx - 20) / 2, H / 2);
+    c.textAlign = 'left';
+    c.textBaseline = 'top';
+    this.stripTex.needsUpdate = true;
   }
 
   private fit(c: CanvasRenderingContext2D, t: string, w: number): string {

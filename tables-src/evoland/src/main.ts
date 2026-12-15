@@ -6,7 +6,7 @@ import { PinballPhysics } from './physics';
 import { PinballScene } from './scene';
 import { PinballUI } from './ui';
 import { TABLE } from './tableConfig';
-import { XRKit } from '../../xrkit/xrkit';
+import { XRKit, type XRHapticPattern } from '../../xrkit/xrkit';
 import { CameraViewMode, EasterEggId } from './types';
 import {
   insertHighScore,
@@ -81,7 +81,11 @@ async function bootstrap(): Promise<void> {
     onBurst: (x, y, z, color, count, style) => pinballScene?.spawnBurst(x, y, z, color, count, style),
     onFirework: () => pinballScene?.spawnFirework(),
     onShake: (amt) => pinballScene?.addShake(amt),
-    onHaptic: (pattern, intensity) => haptics.trigger(pattern, intensity),
+    onHaptic: (pattern, intensity) => {
+      haptics.trigger(pattern, intensity);
+      // in VR, the same events rumble the headset's controllers (they aren't in navigator.getGamepads)
+      pinballScene?.xr?.haptic(pattern, intensity);
+    },
     onFlipperHit: (_flipperId, x, z, intensity, activeSwing) =>
       pinballScene?.spawnFlipperImpact(x, z, intensity, activeSwing),
     onScoreChanged: () => {
@@ -753,14 +757,15 @@ async function bootstrap(): Promise<void> {
     const slope = TABLE.slopeAngle;
     const frontZ = TABLE.halfL;
     const frontCenter = new THREE.Vector3(0, -frontZ * Math.sin(slope), frontZ * Math.cos(slope));
-    pinballScene.xr = new XRKit({
+    const xr = new XRKit({
       renderer: pinballScene.renderer,
       scene: pinballScene.scene,
       playfield: { frontCenter, width: TABLE.width, length: TABLE.length },
       room: { floorDepth: frontCenter.y - -4.2, table: pinballScene.tableGroup },
       stances: [
         { name: 'Cabinet', playfieldWidthM: 0.56, frontHeightM: 0.9, standM: 0.24 },
-        { name: 'Tabletop', playfieldWidthM: 1.6, frontHeightM: 0.82, standM: 0.35 },
+        // sized and placed so the whole table sits inside the Meta VR Glasses' recommended 58° x 54° view
+        { name: 'Tabletop', playfieldWidthM: 1.2, frontHeightM: 0.8, standM: 0.9 },
         { name: 'Overlook', playfieldWidthM: 2.4, frontHeightM: 0.5, standM: 0.2 },
       ],
       flipper: (side, down) => {
@@ -824,6 +829,23 @@ async function bootstrap(): Promise<void> {
       },
       onActiveChange: (active) => document.body.classList.toggle('in-xr', active),
       fonts: { display: 'Audiowide, system-ui, sans-serif', body: 'ChakraPetch, system-ui, sans-serif' },
+    });
+    pinballScene.xr = xr;
+    // controller rumble for the events Evoland's own haptics don't cover
+    xr.tap(audio, {
+      play: (name: string) =>
+        (
+          ({
+            plunger: ['launch', 1, 'right'],
+            ball_lock: 'lock',
+            spinner: 'spinner',
+            coaster_roar: ['ramp', 1.1],
+            coaster_lift: ['rollover', 1],
+            drop_tower: ['ramp', 1],
+            thunder: ['tilt_warning', 0.6],
+            firework: ['rollover', 0.8],
+          }) as Record<string, XRHapticPattern | [XRHapticPattern, number, ('left' | 'right' | 'both')?]>
+        )[name] ?? null,
     });
   }
 

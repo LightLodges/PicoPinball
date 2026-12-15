@@ -41,7 +41,7 @@ const errors = [];
 page.on('response', (r) => { if (r.status() === 404) errors.push('404 ' + r.url()); });
 page.on('pageerror', (e) => errors.push(String(e).slice(0, 300)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
-await page.goto(`http://127.0.0.1:${server.address().port}/t/index.html`);
+await page.goto(`http://127.0.0.1:${server.address().port}/t/index.html?xrtest`);
 await page.waitForTimeout(6000);
 const btn = page.getByRole('button', { name: 'Play this table in VR' });
 try {
@@ -51,7 +51,7 @@ try {
   await page.screenshot({ path: `${out}-novr.png` });
   await browser.close(); server.close(); process.exit(1);
 }
-await btn.click();
+await btn.click({ timeout: 180000 });
 await page.waitForTimeout(4000);
 const ctl = async (hand, id, v) => page.evaluate(([h, i, val]) => window.__xr.controllers[h].updateButtonValue(i, val), [hand, id, v]);
 const shot = async (name) => {
@@ -76,7 +76,7 @@ for (let v = 1; v < nViews; v++) {
 // look left at the score panel
 await page.evaluate(() => { const q = window.__xr.quaternion; const a = 0.55; q.set(0, Math.sin(a / 2), 0, Math.cos(a / 2)); });
 await shot('panel');
-const state = await page.evaluate(() => (window.game && window.game.state ? { screen: window.game.state.screen, score: window.game.state.score } : null));
+const state = await page.evaluate(() => ({ game: window.game && window.game.state ? { screen: window.game.state.screen, score: window.game.state.score } : null, rumble: window.__xrkit && window.__xrkit.hapticLog, hasMotors: window.__xrkit && [...window.__xrkit.session.inputSources].map((s) => !!(s.gamepad && s.gamepad.hapticActuators && s.gamepad.hapticActuators.length)) }));
 console.log(JSON.stringify({ state, errors }));
 await browser.close();
 server.close();

@@ -49,7 +49,7 @@ import {
 } from './platform';
 import { STORY_ELEMENTS, STORY_TOTAL, type StoryTrigger } from './storyElements';
 import { TableScene, TOUR_STOPS } from './tableScene';
-import { XRKit } from '../../xrkit/xrkit';
+import { XRKit, type XRHapticPattern, type XRHapticSide } from '../../xrkit/xrkit';
 import type {
   ActiveMode,
   BallEntity,
@@ -234,8 +234,10 @@ class LodgerPinball {
         stand: { topY: -0.75, corners: [[-12.2, -20.6], [12.2, -20.6], [-12.2, 14.4], [12.2, 14.4]], legSize: 0.9, legColor: 0x3b281c },
       },
       stances: [
-        { name: 'Cabinet', playfieldWidthM: 0.5, frontHeightM: 0.9, standM: 0.24 },
-        { name: 'Tabletop', playfieldWidthM: 1.1, frontHeightM: 0.82, standM: 0.35 },
+        // the machine (side rooms included) is 0.75 m wide here, so the whole diorama fits the Meta VR Glasses' design area
+        { name: 'Cabinet', playfieldWidthM: 0.41, frontHeightM: 0.9, standM: 0.35 },
+        // sized and placed so the whole table sits inside the Meta VR Glasses' recommended 58° x 54° view
+        { name: 'Tabletop', playfieldWidthM: 0.65, frontHeightM: 0.8, standM: 0.95 },
         { name: 'Overlook', playfieldWidthM: 1.6, frontHeightM: 0.5, standM: 0.2 },
       ],
       flipper: (side, down) => {
@@ -291,6 +293,30 @@ class LodgerPinball {
       },
       onActiveChange: (active) => document.body.classList.toggle('in-xr', active),
       fonts: { display: 'Spectral, Georgia, serif', body: 'SpaceMono, ui-monospace, monospace' },
+    });
+
+    // controller rumble, from the table's own sound events (each fires at the moment it should be felt)
+    const sfx: Record<string, XRHapticPattern | [XRHapticPattern, number, XRHapticSide?]> = {
+      bumper_hit: 'bumper',
+      slingshot: 'slingshot',
+      drop_target: 'drop_target',
+      electric_zap: 'target',
+      diner_chime: 'rollover',
+      plunger_release: ['launch', 1, 'right'],
+      ball_save: 'ball_save',
+      ball_drain: 'drain',
+      jackpot_fanfare: 'jackpot',
+      slot_spin: 'spinner',
+    };
+    this.scene3D.xr.tap(this.audio, {
+      play: (key: string) =>
+        key === 'nudge'
+          ? this.state.tilted || this.state.tiltWarnings >= 3
+            ? 'tilt'
+            : this.state.tiltWarnings >= 2
+              ? 'tilt_warning'
+              : 'nudge'
+          : (sfx[key] ?? null),
     });
   }
 

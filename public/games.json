@@ -81,18 +81,25 @@
       }
     },
     {
-      "id": "open-pinball",
+      "id": "prismatic",
       "bay": "L5",
       "kind": "pinball",
-      "status": "open",
-      "title": "Your Table Here",
-      "subtitle": "Open bay",
+      "status": "live",
+      "title": "PRISMATIC",
+      "subtitle": "3D Virtual Pinball",
+      "url": "tables/prismatic/index.html",
+      "art": {
+        "backglass": "art/prismatic/backglass.jpg",
+        "playfield": "art/prismatic/playfield.jpg",
+        "side": "art/prismatic/side.jpg"
+      },
       "colors": {
-        "cabinet": "#22113a",
-        "trim": "#9aa3b5",
-        "glow": "#ff4fd8",
-        "accent": "#3ff0ff"
-      }
+        "cabinet": "#1a0f3a",
+        "trim": "#d8dde6",
+        "glow": "#7ff6ff",
+        "accent": "#ff3bb0"
+      },
+      "music": "tables/prismatic/assets/audio/prism_rock_bgm.mp3"
     },
     {
       "id": "califa",

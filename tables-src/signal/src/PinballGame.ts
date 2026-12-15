@@ -8,7 +8,7 @@ import {
   SKILLSHOT_TARGET_LANE_ID,
 } from './physics';
 import { PinballTable3D } from './PinballTable3D';
-import { XRKit } from '../../xrkit/xrkit';
+import { XRKit, type XRHapticPattern, type XRHapticSide } from '../../xrkit/xrkit';
 import { DEFAULT_SAVE, loadSaveData, persistSaveData, registerAutoSave } from './platform';
 import {
   COMMUNITY_FRIDGE_POS,
@@ -3492,7 +3492,8 @@ export class PinballGame {
       },
       stances: [
         { name: 'Cabinet', playfieldWidthM: 0.52, frontHeightM: 0.9, standM: 0.24 },
-        { name: 'Tabletop', playfieldWidthM: 1.5, frontHeightM: 0.82, standM: 0.35 },
+        // sized and placed so the whole table sits inside the Meta VR Glasses' recommended 58° x 54° view
+        { name: 'Tabletop', playfieldWidthM: 1.2, frontHeightM: 0.8, standM: 0.95 },
         { name: 'Overlook', playfieldWidthM: 2.2, frontHeightM: 0.5, standM: 0.2 },
       ],
       flipper: (side, down) => {
@@ -3568,6 +3569,38 @@ export class PinballGame {
         document.body.classList.toggle('in-xr', active);
       },
       fonts: { display: 'Audiowide, system-ui, sans-serif', body: 'ChakraPetch, system-ui, sans-serif' },
+    });
+
+    // controller rumble, from the table's own sound events (each fires at the moment it should be felt)
+    const sfx: Record<string, XRHapticPattern | [XRHapticPattern, number, XRHapticSide?]> = {
+      bumper: 'bumper',
+      slingshot: 'slingshot',
+      target: 'target',
+      comm_relay: 'target',
+      plunger: ['launch', 1, 'right'],
+      shield_bounce: 'ball_save',
+      shield_on: ['ball_save', 0.7],
+      multiball: 'multiball',
+      city_switch: ['jackpot', 0.9],
+      drain: 'drain',
+    };
+    t3.xr.tap(this.audio, {
+      playSfx: (key: string) =>
+        key === 'nudge'
+          ? this.tiltWarnings >= 3
+            ? 'tilt'
+            : this.tiltWarnings >= 2
+              ? 'tilt_warning'
+              : 'nudge'
+          : (sfx[key] ?? null),
+      playRampClimb: (side: 'left' | 'right') => ['ramp', 1, side],
+      playSubwayWhoosh: (side: 'left' | 'right') => ['ramp', 0.8, side],
+      playWallPortalWarp: (side: 'left' | 'right') => ['ramp', 0.8, side],
+      playOrbitWhoosh: (side: 'left' | 'right') => ['rollover', 1.2, side],
+      playHoldKickout: () => ['lock', 0.8],
+      playGoldFlipperSpark: () => 'flipper_hit',
+      playCityPortalTravel: (isPreview: boolean) => (isPreview ? null : 'multiball'),
+      playCelebrationSfx: (tier: string) => (tier === 'wizard_win' || tier === 'city_clear' ? 'multiball' : 'jackpot'),
     });
   }
 

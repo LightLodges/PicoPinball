@@ -14616,6 +14616,29 @@ var ArcadeUIController = class {
 
 // tables-src/xrkit/xrkit.ts
 import * as THREE3 from "three";
+var HAPTICS = {
+  flipper_press: { steps: [[0.35, 22, 0]], priority: 1, cooldownMs: 30 },
+  flipper_hit: { steps: [[0.55, 34, 0]], priority: 2, cooldownMs: 35 },
+  bumper: { steps: [[0.7, 45, 0]], priority: 2, cooldownMs: 30 },
+  slingshot: { steps: [[0.62, 28, 22], [0.42, 24, 0]], priority: 2, cooldownMs: 35 },
+  target: { steps: [[0.5, 36, 0]], priority: 2, cooldownMs: 30 },
+  drop_target: { steps: [[0.58, 40, 0]], priority: 2, cooldownMs: 30 },
+  rollover: { steps: [[0.22, 16, 0]], priority: 1, cooldownMs: 40 },
+  spinner: { steps: [[0.16, 12, 0]], priority: 1, cooldownMs: 45 },
+  rail: { steps: [[0.3, 20, 0]], priority: 1, cooldownMs: 60 },
+  launch: { steps: [[0.9, 70, 0]], priority: 3, cooldownMs: 120 },
+  ramp: { steps: [[0.4, 30, 30], [0.55, 34, 30], [0.72, 44, 0]], priority: 3, cooldownMs: 80 },
+  lock: { steps: [[0.6, 50, 60], [0.85, 80, 0]], priority: 4, cooldownMs: 150 },
+  ball_save: { steps: [[0.5, 40, 50], [0.5, 40, 0]], priority: 3, cooldownMs: 200 },
+  nudge: { steps: [[0.75, 70, 0]], priority: 3, cooldownMs: 90 },
+  tilt_warning: { steps: [[1, 140, 110], [1, 140, 0]], priority: 5, cooldownMs: 300 },
+  tilt: { steps: [[1, 600, 0]], priority: 6, cooldownMs: 600 },
+  drain: { steps: [[0.6, 90, 60], [0.35, 160, 0]], priority: 4, cooldownMs: 300 },
+  skill_shot: { steps: [[0.6, 40, 40], [0.8, 50, 40], [1, 90, 0]], priority: 4, cooldownMs: 150 },
+  jackpot: { steps: [[0.8, 60, 40], [0.9, 60, 40], [1, 120, 0]], priority: 5, cooldownMs: 150 },
+  extra_ball: { steps: [[0.8, 60, 40], [0.9, 60, 40], [1, 120, 0]], priority: 5, cooldownMs: 200 },
+  multiball: { steps: [[1, 80, 50], [1, 80, 50], [1, 180, 0]], priority: 5, cooldownMs: 200 }
+};
 var BTN = { trigger: 0, squeeze: 1, thumbstick: 3, a: 4, b: 5 };
 var _XRKit = class _XRKit {
   constructor(h) {
@@ -14657,6 +14680,7 @@ var _XRKit = class _XRKit {
     this.knobSpring = 0;
     this.handState = /* @__PURE__ */ new Map();
     this.shoveCooldown = 0;
+    // the right fifth of the strip is its VIEW button
     /** counts of hand actions, for tests (?xrtest exposes the kit as window.__xrkit) */
     this.stats = { buttonFlips: { left: 0, right: 0 }, knobFires: 0, lastPower: 0, shoves: 0 };
     this.standParts = [];
@@ -14678,6 +14702,23 @@ var _XRKit = class _XRKit {
     this.bgWall = null;
     this.bgSaved = null;
     this.bgColor = new THREE3.Color(0);
+    // ------------------------------------------------------------------ rumble
+    /** FULL, LOW or OFF; the panel's RUMBLE button cycles it and the choice is remembered on this device */
+    this.rumbleLevel = (() => {
+      try {
+        const v = localStorage.getItem("xrkit:rumble");
+        return v === "LOW" || v === "OFF" ? v : "FULL";
+      } catch {
+        return "FULL";
+      }
+    })();
+    this.hapticLast = /* @__PURE__ */ new Map();
+    this.hapticBusy = {
+      left: { until: 0, priority: 0 },
+      right: { until: 0, priority: 0 }
+    };
+    /** counts of rumbles sent, by pattern (for tests) */
+    this.hapticLog = {};
     this.rig.name = "xr-rig";
     this.rig.add(this.camera);
     this.rig.visible = false;
@@ -14758,6 +14799,21 @@ var _XRKit = class _XRKit {
     ball.position.z = 0.025;
     this.knob.add(rod, ball);
     this.deck.add(this.knob);
+    this.stripCanvas = document.createElement("canvas");
+    this.stripCanvas.width = 1024;
+    this.stripCanvas.height = 205;
+    this.stripCtx = this.stripCanvas.getContext("2d");
+    this.stripTex = new THREE3.CanvasTexture(this.stripCanvas);
+    this.stripTex.colorSpace = THREE3.SRGBColorSpace;
+    this.stripTex.anisotropy = 4;
+    this.strip = new THREE3.Mesh(
+      new THREE3.PlaneGeometry(_XRKit.STRIP_W, _XRKit.STRIP_H),
+      new THREE3.MeshBasicMaterial({ map: this.stripTex, transparent: true, toneMapped: false, fog: false })
+    );
+    this.strip.name = "xr-glance-strip";
+    this.strip.renderOrder = 21;
+    this.strip.visible = false;
+    this.rig.add(this.strip);
     this.deck.visible = false;
     this.rig.add(this.deck);
     this.buildStand();
@@ -14947,6 +15003,7 @@ var _XRKit = class _XRKit {
     r.shadowMap.needsUpdate = true;
     this.rig.visible = true;
     this.deck.visible = true;
+    this.strip.visible = true;
     this.buildSlab();
     for (const o of this.standParts) o.visible = true;
     this.applyStance(this.stanceIndex);
@@ -14977,6 +15034,7 @@ var _XRKit = class _XRKit {
     for (const side of ["left", "right"]) this.flipPressed[side] = false;
     this.handState.clear();
     this.deck.visible = false;
+    this.strip.visible = false;
     for (const o of this.standParts) o.visible = false;
     this.flipping.clear();
     this.pressedButton.clear();
@@ -15077,7 +15135,7 @@ var _XRKit = class _XRKit {
     } else {
       this.deckW = 0.6;
       const y = Math.min(1, Math.max(0.86, frontH - 0.02));
-      this.deck.position.set(0, y, -Math.max(0.18, s.standM - 0.1));
+      this.deck.position.set(0, y, -Math.max(0.18, Math.min(s.standM - 0.1, 0.4)));
       this.knobFaceZ = 0.07;
       this.deckBody.visible = true;
       this.deckBody.scale.set(this.deckW, 1, 1);
@@ -15087,8 +15145,15 @@ var _XRKit = class _XRKit {
     }
     this.flipBtns.left.position.set(-this.deckW / 2 - 6e-3, 0, 0);
     this.flipBtns.right.position.set(this.deckW / 2 + 6e-3, 0, 0);
-    this.knobRest.set(this.deckW / 2 - 0.07, onCabinet ? -0.075 : -5e-3, this.knobFaceZ + 0.04);
+    this.knobRest.set(this.deckW / 2 - 0.07, onCabinet ? -0.05 : -5e-3, this.knobFaceZ + 0.04);
     this.knob.position.copy(this.knobRest);
+    const eyeY = 1.6;
+    const lengthM2 = (this.h.playfield.length ?? this.h.playfield.width * 1.7) / unitsPerM;
+    if (onCabinet) this.strip.position.set(0, frontH + 0.03, -(s.standM + Math.min(0.08, lengthM2 * 0.065)));
+    else this.strip.position.copy(this.deck.position).add(new THREE3.Vector3(0, 0.05, 0));
+    const dist = Math.hypot(eyeY - this.strip.position.y, this.strip.position.z);
+    this.strip.scale.setScalar(Math.min(1.6, Math.max(1, dist / 0.75)));
+    this.strip.rotation.set(-Math.atan2(eyeY - this.strip.position.y, -this.strip.position.z), 0, 0);
   }
   /** fingertips, pinch point and palm of each tracked hand, rig-local metres */
   readHand(src, frame, ref, dt) {
@@ -15257,7 +15322,7 @@ var _XRKit = class _XRKit {
       const side = this.handed(src);
       this.flipping.set(src, side);
       this.h.flipper(side, true);
-      this.pulse(src, 0.6, 20);
+      this.haptic("flipper_press", 1, side);
     } else {
       const b = this.pressedButton.get(src);
       if (b) {
@@ -15302,6 +15367,7 @@ var _XRKit = class _XRKit {
     if (id === "start1") this.h.start(1);
     else if (id === "start2") this.h.start(2);
     else if (id === "nudge") this.h.nudge();
+    else if (id === "rumble") this.cycleRumble();
     else if (id === "view") this.cycleStance();
     else if (id === "exit") this.session?.end();
     this.lastHudKey = "";
@@ -15451,6 +15517,78 @@ var _XRKit = class _XRKit {
     }
     return c;
   }
+  /**
+   * Rumble the controllers with one of the shared patterns, only while in VR. intensity scales the strength
+   * (0.2..1.25, like Evoland's), side picks a hand. A stronger pattern already playing on a hand is not cut off
+   * by a weaker one, and each pattern has a short cooldown so a spinner or a fast bumper rally stays a texture,
+   * not a constant buzz.
+   */
+  haptic(pattern, intensity = 1, side = "both") {
+    const session = this.session;
+    if (!session || this.rumbleLevel === "OFF") return;
+    const def = HAPTICS[pattern];
+    if (!def) return;
+    const now = performance.now();
+    if (now - (this.hapticLast.get(pattern) ?? -1e9) < def.cooldownMs) return;
+    this.hapticLast.set(pattern, now);
+    const scale = Math.max(0.2, Math.min(1.25, intensity)) * (this.rumbleLevel === "LOW" ? 0.5 : 1);
+    const total = def.steps.reduce((t, [, on, off]) => t + on + off, 0);
+    let sent = false;
+    for (const src of session.inputSources) {
+      if (src.hand || !src.gamepad) continue;
+      const hand = src.handedness === "left" ? "left" : "right";
+      if (side !== "both" && side !== hand) continue;
+      const busy = this.hapticBusy[hand];
+      if (now < busy.until && def.priority < busy.priority) continue;
+      busy.until = now + total;
+      busy.priority = def.priority;
+      sent = true;
+      let t = 0;
+      for (const [v, on, off] of def.steps) {
+        const value = Math.min(1, v * scale);
+        if (t === 0) this.pulse(src, value, on);
+        else window.setTimeout(() => this.session && this.pulse(src, value, on), t);
+        t += on + off;
+      }
+    }
+    if (sent) this.hapticLog[pattern] = (this.hapticLog[pattern] ?? 0) + 1;
+  }
+  /**
+   * Hook a table's own event methods (its sound calls fire at exactly the moments that should rumble) without
+   * changing them: each named method still runs as before, then rumbles as mapped while in VR.
+   */
+  tap(target, map) {
+    const obj = target;
+    for (const [name, toPattern] of Object.entries(map)) {
+      const orig = obj[name];
+      if (typeof orig !== "function") {
+        console.warn(`[xrkit] no ${name}() to rumble on`);
+        continue;
+      }
+      obj[name] = (...args) => {
+        const out = orig.apply(target, args);
+        if (this.session) {
+          try {
+            const r = toPattern(...args);
+            if (r) {
+              if (Array.isArray(r)) this.haptic(r[0], r[1] ?? 1, r[2] ?? "both");
+              else this.haptic(r);
+            }
+          } catch {
+          }
+        }
+        return out;
+      };
+    }
+  }
+  cycleRumble() {
+    this.rumbleLevel = this.rumbleLevel === "FULL" ? "LOW" : this.rumbleLevel === "LOW" ? "OFF" : "FULL";
+    try {
+      localStorage.setItem("xrkit:rumble", this.rumbleLevel);
+    } catch {
+    }
+    this.haptic("bumper", 1, "both");
+  }
   /** a short buzz on the controller (no-op for hands and runtimes without haptics) */
   pulse(src, strength, ms) {
     const act = src.gamepad?.hapticActuators?.[0];
@@ -15477,6 +15615,8 @@ var _XRKit = class _XRKit {
   }
   buttonAt(ray) {
     this.raycaster.ray.copy(ray);
+    const sh = this.strip.visible ? this.raycaster.intersectObject(this.strip, false) : [];
+    if (sh.length && sh[0].uv) return { id: sh[0].uv.x >= _XRKit.STRIP_VIEW_U ? "view" : "", point: sh[0].point };
     const hits = this.raycaster.intersectObject(this.panel, false);
     if (!hits.length || !hits[0].uv) return null;
     const u = hits[0].uv.x * this.panelCanvas.width;
@@ -15598,7 +15738,7 @@ var _XRKit = class _XRKit {
   }
   drawPanel() {
     const hud = this.h.hud();
-    const key = JSON.stringify(hud) + this.hover + this.stanceIndex + (this.handState.size > 0);
+    const key = JSON.stringify(hud) + this.hover + this.stanceIndex + (this.handState.size > 0) + this.rumbleLevel;
     if (key === this.lastHudKey) return;
     this.lastHudKey = key;
     const c = this.panelCtx;
@@ -15641,15 +15781,19 @@ var _XRKit = class _XRKit {
       { id: "launch", label: "LAUNCH" },
       { id: "nudge", label: "NUDGE" },
       { id: "view", label: "VIEW" },
-      { id: "exit", label: "EXIT VR" }
+      { id: "rumble", label: `RUMBLE
+${this.rumbleLevel}` },
+      { id: "exit", label: "EXIT\nVR" }
     ] : [
       { id: "start1", label: "START 1P" },
       { id: "start2", label: "2P" },
       { id: "view", label: "VIEW" },
-      { id: "exit", label: "EXIT VR" }
+      { id: "rumble", label: `RUMBLE
+${this.rumbleLevel}` },
+      { id: "exit", label: "EXIT\nVR" }
     ];
-    const bw = (W - 88 - 3 * 20) / 4;
-    this.panelButtons = defs.map((d, k) => ({ ...d, x: 44 + k * (bw + 20), y: H - 150, w: bw, h: 104 }));
+    const bw = (W - 88 - (defs.length - 1) * 16) / defs.length;
+    this.panelButtons = defs.map((d, k) => ({ ...d, x: 44 + k * (bw + 16), y: H - 150, w: bw, h: 104 }));
     for (const b of this.panelButtons) {
       const hot = this.hover === b.id;
       c.fillStyle = hot ? accent : "rgba(255,255,255,0.08)";
@@ -15662,7 +15806,13 @@ var _XRKit = class _XRKit {
       c.font = `700 32px ${display}`;
       c.textBaseline = "middle";
       c.textAlign = "center";
-      c.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
+      const parts = b.label.split("\n");
+      if (parts.length > 1) {
+        c.font = `700 26px ${display}`;
+        c.fillText(this.fit(c, parts[0], b.w - 14), b.x + b.w / 2, b.y + b.h / 2 - 17);
+        c.font = `700 30px ${display}`;
+        c.fillText(this.fit(c, parts[1], b.w - 14), b.x + b.w / 2, b.y + b.h / 2 + 19);
+      } else c.fillText(this.fit(c, b.label, b.w - 14), b.x + b.w / 2, b.y + b.h / 2);
       c.textAlign = "left";
       c.textBaseline = "top";
     }
@@ -15671,6 +15821,47 @@ var _XRKit = class _XRKit {
     const help = this.handState.size ? "HANDS: PRESS SIDE BUTTONS \xB7 PULL THE KNOB \xB7 PALM-PUSH TO NUDGE" : "TRIGGERS: FLIP   RIGHT GRIP: LAUNCH   LEFT GRIP: NUDGE";
     c.fillText(this.fit(c, `VIEW: ${this.stanceName.toUpperCase()}   ${help}`, W - 88), 44, H - 40);
     this.panelTex.needsUpdate = true;
+    this.drawStrip(hud, accent, display, body);
+  }
+  /** score, ball and the current callout, big enough to read at a glance (about 3° tall text at arm's length) */
+  drawStrip(hud, accent, display, body) {
+    const c = this.stripCtx;
+    const W = this.stripCanvas.width;
+    const H = this.stripCanvas.height;
+    const vx = W * _XRKit.STRIP_VIEW_U;
+    c.clearRect(0, 0, W, H);
+    const text = (t, x, y, font, color, maxW, align = "left") => {
+      c.font = font;
+      c.textAlign = align;
+      const fitted = this.fit(c, t, maxW);
+      c.lineJoin = "round";
+      c.lineWidth = 12;
+      c.strokeStyle = "rgba(2, 3, 10, 0.92)";
+      c.strokeText(fitted, x, y);
+      c.fillStyle = color;
+      c.fillText(fitted, x, y);
+      c.textAlign = "left";
+    };
+    c.textBaseline = "middle";
+    text(hud.score, 24, H * 0.36, `700 88px ${display}`, "#ffffff", vx * 0.55);
+    if (hud.message) text(hud.message, 24, H * 0.8, `700 46px ${display}`, "#ffd400", vx - 48);
+    else if (hud.lines[0]) text(hud.lines[0].text, 24, H * 0.8, `600 42px ${body}`, hud.lines[0].color ?? "#cfe6ff", vx - 48);
+    const side = hud.playing ? hud.lines[1] : { text: hud.title, color: accent };
+    if (side && !hud.message) text(side.text, vx - 24, H * 0.36, `600 38px ${body}`, side.color ?? accent, vx * 0.4, "right");
+    const hot = this.hover === "view";
+    c.fillStyle = hot ? accent : "rgba(5, 7, 18, 0.55)";
+    this.round(c, vx, 24, W - vx - 20, H - 48, 22);
+    c.fill();
+    c.strokeStyle = accent;
+    c.lineWidth = 4;
+    c.stroke();
+    c.fillStyle = hot ? "#05070e" : "#ffffff";
+    c.font = `700 44px ${display}`;
+    c.textAlign = "center";
+    c.fillText("VIEW", vx + (W - vx - 20) / 2, H / 2);
+    c.textAlign = "left";
+    c.textBaseline = "top";
+    this.stripTex.needsUpdate = true;
   }
   fit(c, t, w) {
     if (c.measureText(t).width <= w) return t;
@@ -15688,6 +15879,9 @@ var _XRKit = class _XRKit {
     c.closePath();
   }
 };
+_XRKit.STRIP_W = 0.36;
+_XRKit.STRIP_H = 0.072;
+_XRKit.STRIP_VIEW_U = 0.8;
 _XRKit.SESSION_INIT = { optionalFeatures: ["local-floor", "hand-tracking"] };
 _XRKit.TIP_JOINTS = ["thumb-tip", "index-finger-tip", "middle-finger-tip", "ring-finger-tip"];
 _XRKit.PULL_M = 0.1;
@@ -15797,7 +15991,8 @@ var PrismaticPinballApp = class {
       },
       stances: [
         { name: "Cabinet", playfieldWidthM: 0.51, frontHeightM: 0.9, standM: 0.24 },
-        { name: "Tabletop", playfieldWidthM: 1.5, frontHeightM: 0.82, standM: 0.35 },
+        // sized and placed so the whole table sits inside the Meta VR Glasses' recommended 58° x 54° view
+        { name: "Tabletop", playfieldWidthM: 1.2, frontHeightM: 0.8, standM: 0.95 },
         { name: "Overlook", playfieldWidthM: 2.2, frontHeightM: 0.5, standM: 0.2 }
       ],
       flipper: (side, down) => {
@@ -15853,6 +16048,35 @@ var PrismaticPinballApp = class {
       fonts: { display: "Audiowide, system-ui, sans-serif", body: '"Chakra Petch", system-ui, sans-serif' }
     });
     this.renderer3d.xr = xr;
+    const tel = () => this.engine.telemetry;
+    xr.tap(this.audio, {
+      playBumper: () => "bumper",
+      playBouncerKick: () => "bumper",
+      playMeteorSmash: () => "bumper",
+      playSlingshot: () => "slingshot",
+      playTarget: (_i, isDrop) => isDrop ? "drop_target" : "target",
+      playPopTargetHit: () => "target",
+      playRollover: () => "rollover",
+      playSpinnerTick: () => "spinner",
+      playRailStrike: (speed, panX) => speed > 500 ? ["rail", Math.min(1.2, speed / 1e3), panX < 0 ? "left" : "right"] : null,
+      playPlungerLaunch: (power) => ["launch", 0.5 + power * 0.6, "right"],
+      playAutoPlungerSolenoid: () => ["launch", 0.8, "right"],
+      playRampSweep: () => "ramp",
+      playPortalWarp: () => "ramp",
+      playLockChime: () => "lock",
+      playMagneticHoldCapture: () => "lock",
+      playTrapDoorChime: () => "lock",
+      playSideLaneSave: () => "ball_save",
+      playNudge: (tilt) => tilt ? "tilt" : tel().tiltWarnings >= 2 ? "tilt_warning" : "nudge",
+      playDrain: (kind) => kind === "multiball" ? ["drain", 0.5] : "drain",
+      playSkillShotFanfare: (isSuper) => ["skill_shot", isSuper ? 1.2 : 1],
+      playMouthChomp: () => "jackpot",
+      playPrismaticSource: () => "jackpot",
+      playBonusFanfare: () => ["jackpot", 0.7],
+      playExtraBallFanfare: () => "extra_ball",
+      playMultiballFanfare: () => "multiball",
+      playWizardModeFanfare: () => "multiball"
+    });
   }
   saveLeaderboardScore(rawInitials, rawScore) {
     const score = Math.max(0, Math.floor(Number.isFinite(rawScore) ? rawScore : 0));

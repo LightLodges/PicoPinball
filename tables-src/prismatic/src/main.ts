@@ -145,7 +145,8 @@ class PrismaticPinballApp {
       },
       stances: [
         { name: 'Cabinet', playfieldWidthM: 0.51, frontHeightM: 0.9, standM: 0.24 },
-        { name: 'Tabletop', playfieldWidthM: 1.5, frontHeightM: 0.82, standM: 0.35 },
+        // sized and placed so the whole table sits inside the Meta VR Glasses' recommended 58° x 54° view
+        { name: 'Tabletop', playfieldWidthM: 1.2, frontHeightM: 0.8, standM: 0.95 },
         { name: 'Overlook', playfieldWidthM: 2.2, frontHeightM: 0.5, standM: 0.2 },
       ],
       flipper: (side, down) => {
@@ -204,6 +205,37 @@ class PrismaticPinballApp {
       fonts: { display: 'Audiowide, system-ui, sans-serif', body: '"Chakra Petch", system-ui, sans-serif' },
     });
     this.renderer3d.xr = xr;
+
+    // controller rumble, from the table's own sound events (each fires at the moment it should be felt)
+    const tel = () => this.engine.telemetry;
+    xr.tap(this.audio, {
+      playBumper: () => 'bumper',
+      playBouncerKick: () => 'bumper',
+      playMeteorSmash: () => 'bumper',
+      playSlingshot: () => 'slingshot',
+      playTarget: (_i: number, isDrop: boolean) => (isDrop ? 'drop_target' : 'target'),
+      playPopTargetHit: () => 'target',
+      playRollover: () => 'rollover',
+      playSpinnerTick: () => 'spinner',
+      playRailStrike: (speed: number, panX: number) => (speed > 500 ? ['rail', Math.min(1.2, speed / 1000), panX < 0 ? 'left' : 'right'] : null),
+      playPlungerLaunch: (power: number) => ['launch', 0.5 + power * 0.6, 'right'],
+      playAutoPlungerSolenoid: () => ['launch', 0.8, 'right'],
+      playRampSweep: () => 'ramp',
+      playPortalWarp: () => 'ramp',
+      playLockChime: () => 'lock',
+      playMagneticHoldCapture: () => 'lock',
+      playTrapDoorChime: () => 'lock',
+      playSideLaneSave: () => 'ball_save',
+      playNudge: (tilt: boolean) => (tilt ? 'tilt' : tel().tiltWarnings >= 2 ? 'tilt_warning' : 'nudge'),
+      playDrain: (kind: string) => (kind === 'multiball' ? ['drain', 0.5] : 'drain'),
+      playSkillShotFanfare: (isSuper: boolean) => ['skill_shot', isSuper ? 1.2 : 1],
+      playMouthChomp: () => 'jackpot',
+      playPrismaticSource: () => 'jackpot',
+      playBonusFanfare: () => ['jackpot', 0.7],
+      playExtraBallFanfare: () => 'extra_ball',
+      playMultiballFanfare: () => 'multiball',
+      playWizardModeFanfare: () => 'multiball',
+    });
   }
 
   private saveLeaderboardScore(rawInitials: string, rawScore: number): LeaderboardEntry | null {
