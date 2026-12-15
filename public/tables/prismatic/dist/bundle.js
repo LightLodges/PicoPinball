@@ -14679,16 +14679,19 @@ var _XRKit = class _XRKit {
     this.knobGrab = null;
     this.knobSpring = 0;
     this.handState = /* @__PURE__ */ new Map();
+    /** what holds each flipper up right now (controller triggers, side buttons, hand strikes): up while any does */
+    this.flipHolds = { left: /* @__PURE__ */ new Set(), right: /* @__PURE__ */ new Set() };
     this.shoveCooldown = 0;
     // the right fifth of the strip is its VIEW button
     /** counts of hand actions, for tests (?xrtest exposes the kit as window.__xrkit) */
-    this.stats = { buttonFlips: { left: 0, right: 0 }, knobFires: 0, lastPower: 0, shoves: 0 };
+    this.stats = { buttonFlips: { left: 0, right: 0 }, strikes: { left: 0, right: 0 }, knobFires: 0, lastPower: 0, shoves: 0 };
     this.standParts = [];
     this.slab = null;
     this.bigPrompt = null;
     this.roomOrig = /* @__PURE__ */ new Map();
     this.legOrig = /* @__PURE__ */ new Map();
     this.fogDensity = -1;
+    this.closedBefore = /* @__PURE__ */ new Map();
     /**
      * Square point sprites (dust motes, stars, rain drawn as THREE.Points without a texture) read as floating squares
      * once your head is among them, so in VR they get a soft round dot at half size; restored on exit.
@@ -15031,7 +15034,11 @@ var _XRKit = class _XRKit {
       if (this.h.plungerFire) this.h.plungerPull?.(null);
       else this.h.plunger(false);
     }
-    for (const side of ["left", "right"]) this.flipPressed[side] = false;
+    for (const side of ["left", "right"]) {
+      this.flipPressed[side] = false;
+      this.flipHolds[side].clear();
+    }
+    this.closedBefore.clear();
     this.handState.clear();
     this.deck.visible = false;
     this.strip.visible = false;
@@ -15169,7 +15176,7 @@ var _XRKit = class _XRKit {
     const palm = get("middle-finger-metacarpal") ?? get("wrist");
     let st = this.handState.get(src);
     if (!st) {
-      st = { tips: [], pinch: null, palm: null, open: false, palmPrev: null, vz: 0 };
+      st = { tips: [], pinch: null, palm: null, open: false, palmPrev: null, vz: 0, vy: 0, closed: false, strikeLow: null, strikeAt: 0 };
       this.handState.set(src, st);
     }
     st.tips = tips;
@@ -15177,7 +15184,16 @@ var _XRKit = class _XRKit {
     st.open = !!(thumb && index && thumb.distanceTo(index) > 0.05);
     if (palm && st.palmPrev && dt > 0) {
       const vz = (palm.z - st.palmPrev.z) / dt;
+      const vy = (palm.y - st.palmPrev.y) / dt;
       st.vz = st.vz * 0.4 + vz * 0.6;
+      st.vy = st.vy * 0.4 + vy * 0.6;
+    }
+    if (palm) {
+      const fingers = ["index-finger-tip", "middle-finger-tip", "ring-finger-tip"].map(get).filter((v) => !!v);
+      const curl = fingers.length ? fingers.reduce((t, f) => t + f.distanceTo(palm), 0) / fingers.length : 1;
+      const pinchGap = thumb && index ? thumb.distanceTo(index) : 1;
+      if (!st.closed && (curl < 0.07 || pinchGap < 0.022)) st.closed = true;
+      else if (st.closed && curl > 0.085 && pinchGap > 0.04) st.closed = false;
     }
     if (dt > 0) st.palmPrev = palm ? palm.clone() : null;
     st.palm = palm;
@@ -15205,7 +15221,7 @@ var _XRKit = class _XRKit {
       }
       if (pressed !== this.flipPressed[side]) {
         this.flipPressed[side] = pressed;
-        this.h.flipper(side, pressed);
+        this.setFlip(side, "button", pressed);
         if (pressed) this.stats.buttonFlips[side]++;
       }
       const b = this.flipBtns[side];
@@ -15213,22 +15229,80 @@ var _XRKit = class _XRKit {
       this.flipBtnMats[side].emissiveIntensity = pressed ? 1.6 : near ? 0.8 : 0.35;
     }
   }
-  /** Plunger knob: pinch near it to take hold, draw back toward you, open the pinch to fire. */
-  tryGrabKnob(src) {
-    const st = this.handState.get(src);
-    if (!st?.pinch || this.knobGrab) return false;
+  /** A flipper is up while anything holds it: a controller trigger, a side button or a hand strike. */
+  setFlip(side, source, down) {
+    const holds = this.flipHolds[side];
+    const was = holds.size > 0;
+    if (down) holds.add(source);
+    else holds.delete(source);
+    const now = holds.size > 0;
+    if (now === was) return;
+    this.h.flipper(side, now);
+    if (now) this.haptic("flipper_press", 1, side);
+  }
+  // lift the hand 4 cm from its lowest point to drop the flipper
+  /**
+   * Strike to flip: a quick downward tap of a hand flips that side's flipper, wherever the hand is (so it works
+   * with the hand out of view on narrow-view glasses). The flipper stays up while the hand stays low and drops
+   * when the hand lifts, so the ball can be cradled. Small, fast motions only: a slow lowering of the hands, a
+   * forward shove or a hand holding the knob never flips.
+   */
+  updateStrikes() {
+    const now = performance.now();
+    for (const [src, st] of this.handState) {
+      const side = this.handed(src);
+      const key = `strike-${src.handedness}`;
+      const p = st.palm;
+      if (!p || this.knobGrab?.src === src) {
+        if (st.strikeLow !== null) {
+          st.strikeLow = null;
+          this.setFlip(side, key, false);
+        }
+        continue;
+      }
+      if (st.strikeLow === null) {
+        const down = -st.vy;
+        if (down > _XRKit.STRIKE_SPEED && down > Math.abs(st.vz) * 1.3 && now - st.strikeAt > 120) {
+          st.strikeLow = p.y;
+          st.strikeAt = now;
+          this.stats.strikes[side]++;
+          this.setFlip(side, key, true);
+        }
+      } else {
+        st.strikeLow = Math.min(st.strikeLow, p.y);
+        if (p.y > st.strikeLow + _XRKit.STRIKE_RELEASE || st.vy > 0.5) {
+          st.strikeLow = null;
+          st.strikeAt = now;
+          this.setFlip(side, key, false);
+        }
+      }
+    }
+  }
+  /** Plunger knob: close a hand around it to take hold, draw back toward you, open the hand to fire. */
+  knobPoint(st) {
+    return st.palm ?? st.pinch;
+  }
+  updateKnobGrab() {
     const k = this.deck.position.clone().add(this.knobRest);
     k.z += 0.025;
-    const tips = st.tips.slice(0, 2);
-    const d = Math.min(st.pinch.distanceTo(k), ...tips.map((t) => t.distanceTo(k)));
-    if (d > 0.09) return false;
-    if (!this.h.hud().playing) {
-      this.h.start(1);
-      return true;
+    for (const [src, st] of this.handState) {
+      const was = this.closedBefore.get(src) ?? false;
+      this.closedBefore.set(src, st.closed);
+      if (this.knobGrab?.src === src) {
+        if (!st.closed) this.releaseKnob(src);
+        continue;
+      }
+      if (!st.closed || was || this.knobGrab) continue;
+      const pts = [st.palm, st.pinch, ...st.tips].filter((v) => !!v);
+      if (!pts.length || Math.min(...pts.map((q) => q.distanceTo(k))) > 0.1) continue;
+      if (!this.h.hud().playing) {
+        this.h.start(1);
+        continue;
+      }
+      const at = this.knobPoint(st);
+      this.knobGrab = { src, startZ: at.z, pull: 0 };
+      if (!this.h.plungerFire) this.h.plunger(true);
     }
-    this.knobGrab = { src, startZ: st.pinch.z, pull: 0 };
-    if (!this.h.plungerFire) this.h.plunger(true);
-    return true;
   }
   releaseKnob(src) {
     const g = this.knobGrab;
@@ -15251,8 +15325,9 @@ var _XRKit = class _XRKit {
     const g = this.knobGrab;
     if (g) {
       const st = this.handState.get(g.src);
-      if (st?.pinch) {
-        g.pull = Math.max(0, Math.min(1, (st.pinch.z - g.startZ) / _XRKit.PULL_M));
+      const at = st ? this.knobPoint(st) : null;
+      if (at) {
+        g.pull = Math.max(0, Math.min(1, (at.z - g.startZ) / _XRKit.PULL_M));
         this.h.plungerPull?.(g.pull);
       }
       this.knob.position.z = this.knobRest.z + g.pull * _XRKit.PULL_M;
@@ -15289,21 +15364,12 @@ var _XRKit = class _XRKit {
     const src = e.inputSource;
     if (src.hand) {
       if (down) {
-        const ref = this.h.renderer.xr.getReferenceSpace();
-        if (e.frame && ref) {
-          try {
-            this.readHand(src, e.frame, ref, 0);
-          } catch {
-          }
-        }
-        if (this.tryGrabKnob(src)) return;
         const hit = this.panelHit(e.frame, src);
         if (hit) {
           this.pressedButton.set(src, hit);
           this.pressPanel(hit, true);
         }
       } else {
-        if (this.releaseKnob(src)) return;
         const b = this.pressedButton.get(src);
         if (b) {
           this.pressedButton.delete(src);
@@ -15321,8 +15387,7 @@ var _XRKit = class _XRKit {
       }
       const side = this.handed(src);
       this.flipping.set(src, side);
-      this.h.flipper(side, true);
-      this.haptic("flipper_press", 1, side);
+      this.setFlip(side, `trigger-${src.handedness}`, true);
     } else {
       const b = this.pressedButton.get(src);
       if (b) {
@@ -15333,7 +15398,7 @@ var _XRKit = class _XRKit {
       const side = this.flipping.get(src);
       if (side) {
         this.flipping.delete(src);
-        this.h.flipper(side, false);
+        this.setFlip(side, `trigger-${src.handedness}`, false);
       }
     }
   }
@@ -15697,10 +15762,14 @@ var _XRKit = class _XRKit {
     for (const src of [...this.handState.keys()]) {
       if (![...this.session.inputSources].includes(src)) {
         this.releaseKnob(src);
+        this.setFlip(this.handed(src), `strike-${src.handedness}`, false);
+        this.closedBefore.delete(src);
         this.handState.delete(src);
       }
     }
     this.updateFlipButtons();
+    this.updateKnobGrab();
+    this.updateStrikes();
     this.updateKnob(dt);
     this.updateShove(dt);
     if (hover !== this.hover) {
@@ -15818,7 +15887,7 @@ ${this.rumbleLevel}` },
     }
     c.fillStyle = "rgba(207,230,255,0.75)";
     c.font = `500 24px ${body}`;
-    const help = this.handState.size ? "HANDS: PRESS SIDE BUTTONS \xB7 PULL THE KNOB \xB7 PALM-PUSH TO NUDGE" : "TRIGGERS: FLIP   RIGHT GRIP: LAUNCH   LEFT GRIP: NUDGE";
+    const help = this.handState.size ? "HANDS: STRIKE DOWN TO FLIP \xB7 GRAB AND PULL THE KNOB \xB7 PALM-PUSH TO NUDGE" : "TRIGGERS: FLIP   RIGHT GRIP: LAUNCH   LEFT GRIP: NUDGE";
     c.fillText(this.fit(c, `VIEW: ${this.stanceName.toUpperCase()}   ${help}`, W - 88), 44, H - 40);
     this.panelTex.needsUpdate = true;
     this.drawStrip(hud, accent, display, body);
@@ -15884,6 +15953,9 @@ _XRKit.STRIP_H = 0.072;
 _XRKit.STRIP_VIEW_U = 0.8;
 _XRKit.SESSION_INIT = { optionalFeatures: ["local-floor", "hand-tracking"] };
 _XRKit.TIP_JOINTS = ["thumb-tip", "index-finger-tip", "middle-finger-tip", "ring-finger-tip"];
+_XRKit.STRIKE_SPEED = 0.9;
+// m/s downward: a quick tap of the hand, not a swing
+_XRKit.STRIKE_RELEASE = 0.04;
 _XRKit.PULL_M = 0.1;
 var XRKit = _XRKit;
 

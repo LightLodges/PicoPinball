@@ -1,6 +1,7 @@
 // Plays a Pillowfort table with bare hands in an emulated Meta Quest 3 (IWER), headless:
-// pinch the plunger knob to start, press both cabinet flipper buttons with a fingertip, pinch-pull-release the knob
-// to launch, shove the cabinet front with an open palm. Prints the kit's hand counters; saves a picture per step.
+// grab the plunger knob to start, press both cabinet flipper buttons with a fingertip, strike down with each hand
+// (and hold, then lift), lower a hand slowly (must not flip), grab-pull-release the knob to launch, shove the
+// cabinet front with an open palm. Prints the kit's hand counters; saves a picture per step.
 // Usage: CHROME_PATH=... node tools/xr/check-hands.mjs <table folder> <out prefix> [stance index]
 import { chromium } from 'playwright';
 import http from 'node:http';
@@ -34,7 +35,7 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, r));
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
-const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e).slice(0, 300)));
 page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errors.push(m.text().slice(0, 300)); });
@@ -65,7 +66,7 @@ await pin('left', 'wrist', [-0.35, 1.1, 0.1], 0);
 await pin('right', 'wrist', [0.35, 1.1, 0.1], 0);
 await wait(800);
 await shot('rest');
-// 1. start: pinch the knob
+// 1. start: close the hand on the knob (the emulator's closed hand is a pinch pose)
 await pin('right', 'grasp', pos.knob, 0);
 await wait(600);
 await pin('right', 'grasp', pos.knob, 1);
@@ -82,6 +83,40 @@ await pin('right', 'index-tip', [dx + pos.half - 0.004, dy, dz]);
 await shot('flip');
 await pin('left', 'index-tip', [dx - pos.half - 0.06, dy, dz]);
 await pin('right', 'index-tip', [dx + pos.half + 0.06, dy, dz]);
+await wait(700);
+// 2b. strike down with each hand: 30 cm in a quarter second, hold low, then lift
+const held = (side) => ev((sd) => window.__xrkit.flipHolds[sd].size > 0, side);
+const strike = {};
+for (const [hand, x] of [['left', -0.3], ['right', 0.3]]) {
+  await pin(hand, 'wrist', [x, 1.35, 0.05]);
+  await wait(900);
+  // a quick downward strike at 1.3 m/s, driven by the clock inside the page so the speed is right however slowly
+  // the emulator draws (a real headset samples it at 60-90 Hz; here it spans a few slow frames)
+  await ev(([h, x0]) => new Promise((done) => {
+    const t0 = performance.now();
+    const H = window.__xr.hands[h];
+    const step = () => {
+      const t = Math.min(0.45, (performance.now() - t0) / 1000);
+      H.setPin({ anchor: 'wrist', target: [x0, 1.35 - 1.3 * t, 0.05] });
+      if (t < 0.45) setTimeout(step, 8); else done();
+    };
+    step();
+  }), [hand, x]);
+  await wait(700);
+  const heldLow = await held(hand);
+  if (hand === 'left') await shot('strike');
+  await pin(hand, 'wrist', [x, 0.95, 0.05]);
+  await wait(700);
+  strike[hand] = { heldLow, releasedOnLift: !(await held(hand)) };
+}
+// 2c. lowering a hand slowly must not flip
+const before2 = await ev(() => window.__xrkit.stats.strikes.left);
+await pin('left', 'wrist', [-0.3, 1.25, 0.05]);
+await wait(900);
+for (let k = 1; k <= 15; k++) { await pin('left', 'wrist', [-0.3, 1.25 - k * 0.02, 0.05]); await wait(200); }
+strike.slowLowerFlipped = (await ev(() => window.__xrkit.stats.strikes.left)) !== before2;
+await pin('left', 'wrist', [-0.35, 1.1, 0.1]);
+await pin('right', 'wrist', [0.35, 1.1, 0.1]);
 await wait(700);
 // 3. launch: pinch the knob, draw back 7 cm, let go
 const ballState = () => ev(() => { const g = window.game; const st = g && (typeof g.getState === 'function' ? g.getState() : g.state); return st && st.player ? { inPlunger: st.player.inPlunger, y: st.player.ballY ?? st.player.z } : null; });
@@ -109,6 +144,6 @@ await pin('left', 'wrist', [-0.05, st.front - 0.05, -(st.stand + 0.02)]);
 await shot('shove');
 await wait(800);
 const res = await ev(() => ({ stats: window.__xrkit.stats, playing: window.__xrkit.h.hud().playing, score: window.__xrkit.h.hud().score }));
-console.log(JSON.stringify({ pos, ...res, ball: { before, after }, errors }));
+console.log(JSON.stringify({ pos, ...res, strike, ball: { before, after }, errors }));
 await browser.close();
 server.close();

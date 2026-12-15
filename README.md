@@ -156,10 +156,10 @@ Every table builds the shared WebXR kit (`tables-src/xrkit/xrkit.ts`) into its o
 
 | | Controllers | Hand tracking (Quest, Pico) |
 |---|---|---|
-| Flippers | Left / right trigger (haptic tick) | Press the flipper buttons on the cabinet sides with a fingertip |
-| Launch | Right grip, or A / X (hold and release) | Pinch the plunger knob at the front right, pull it toward you, let go; the pull sets the power |
+| Flippers | Left / right trigger (haptic tick) | Strike down quickly with your left or right hand, anywhere (even out of view on the glasses); keep the hand low to hold the flipper up, lift it to drop. The flipper buttons on the cabinet sides work too |
+| Launch | Right grip, or A / X (hold and release) | Close your hand around the plunger knob at the front right, pull it toward you, open your hand; the pull sets the power |
 | Nudge | Left grip | Shove the cabinet's front with an open palm (tilt warnings still apply) |
-| Start | A / X, or the panel | Pull the knob, or pinch / poke the panel's START |
+| Start | A / X, or the panel | Grab the knob, or pinch / poke the panel's START |
 | View, exit | B / Y, or the panel | Pinch or poke the panel |
 | Table height | Left stick up / down in 5 cm steps; stick press resets | |
 

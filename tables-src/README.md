@@ -15,8 +15,9 @@ leaves the web and phone versions as they were and adds:
   stretch to reach it (tables with nothing underneath get VR-only legs or a plinth);
 - **controllers**: triggers flip, right grip launches, left grip nudges, A/X starts or launches, B/Y switches view,
   left stick up/down raises or lowers the table, stick press resets the view;
-- **hand tracking** (Quest, Pico): flipper buttons on the cabinet sides pressed with a fingertip; a plunger knob at the
-  front right that you pinch, pull toward you and let go (the pull sets the power); an open-palm shove on the cabinet
+- **hand tracking** (Quest, Pico, Meta VR Glasses): a quick downward strike of either hand flips that side, anywhere,
+  and the flipper stays up while the hand stays low (lift to drop); flipper buttons on the cabinet sides pressed with
+  a fingertip; a plunger knob at the front right that you grab, pull toward you and let go (the pull sets the power); an open-palm shove on the cabinet
   front nudges (the table's tilt rules still apply); on the bigger views the same controls stand on a console at
   hand height; panel buttons can be pinched or poked;
 - a floating score panel beside the table;
@@ -40,7 +41,8 @@ $E tables-src/lodger/src/main.ts --minify --outfile=public/tables/lodger/dist/bu
 - `tools/xr/check-xr.mjs <table folder> <out> [views]`: enters VR in an emulated Quest 3 (IWER), starts, launches,
   flips and saves a picture of every view.
 - `tools/xr/check-hands.mjs <table folder> <out> [view]`: the same with bare hands: pinches the knob to start, presses
-  both side buttons, pulls the knob to launch and shoves the cabinet.
+  both side buttons, strikes down with each hand (holds low, then lifts), lowers a hand slowly (must not flip), grabs
+  and pulls the knob to launch and shoves the cabinet.
 - `tools/viverse/check.mjs <packaged folder>`: desktop and phone, with no outside requests.
 
 | id | Table | Pillowfort title link |
