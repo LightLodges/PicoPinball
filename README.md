@@ -7,6 +7,8 @@ One build runs in a desktop browser, on phones and tablets, and in VR (Pico, Que
 - **Upright row (right wall):** Califa (playable: loads the latest build from evo.ist), Leader Legacy, Town Life + Dance Battle, Spectral (coming soon), one open bay.
 - **Lounge:** Orbit Lounge ring sofa under a boomerang canopy with an atomic sculpture, starlight booths, snack bar with stools, a jukebox that plays the tables' soundtracks, a slow colour-drifting dance floor, and the neon *Evo's Arcade* sign.
 
+https://youtu.be/HAlpnEZwlMA?si=AqTiiOjv3eJ7s997
+
 ## Run it
 
 ```bash
