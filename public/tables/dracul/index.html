@@ -1,0 +1,1802 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="pillowfort:mobile-ready" content="portrait">
+  <title>DRACUL</title>
+  <script type="importmap">
+  {"imports": {
+    "three": "../../vendor/three/build/three.module.js",
+    "three/addons/": "../../vendor/three/addons/",
+    "@dimforge/rapier3d-compat": "../../vendor/rapier/rapier.mjs"
+  }}
+  </script>
+  <style>
+    @font-face {
+      font-family: 'MedievalSharp';
+      src: url('assets/fonts/MedievalSharp.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'Spectral';
+      src: url('assets/fonts/Spectral-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background: #0b090d;
+      color: #f4e6c8;
+      font-family: 'Spectral', Georgia, serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+
+    /* Diegetic Overlay Root */
+    #ui-root {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+      z-index: 10;
+    }
+    body.playing-active #ui-root {
+      display: flex;
+    }
+
+    /* Top HUD Bar */
+    #hud-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      width: 100%;
+    }
+
+    .hud-plate {
+      background: linear-gradient(180deg, rgba(24, 16, 18, 0.88) 0%, rgba(12, 9, 12, 0.92) 100%);
+      border: 1.5px solid #9d773c;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.72), inset 0 0 12px rgba(198, 146, 62, 0.14);
+      border-radius: 4px;
+      padding: 8px 14px;
+    }
+
+    .hud-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+    }
+
+    .stat-item {
+      display: flex;
+      flex-direction: column;
+      min-width: 62px;
+    }
+
+    .stat-label {
+      font-family: 'MedievalSharp', serif;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #c8a263;
+      line-height: 1.1;
+    }
+
+    .stat-value {
+      font-family: 'MedievalSharp', serif;
+      font-size: 22px;
+      color: #fff2d6;
+      text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
+      line-height: 1.15;
+    }
+
+    .stat-value.gold { color: #f6c453; }
+    .stat-value.silver { color: #d6e4f0; }
+
+    .hud-right-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .icon-btn {
+      font-family: 'MedievalSharp', serif;
+      font-size: 14px;
+      color: #f4e6c8;
+      background: linear-gradient(180deg, #2a1c1d 0%, #160f11 100%);
+      border: 1.5px solid #9d773c;
+      border-radius: 4px;
+      padding: 8px 12px;
+      min-width: 44px;
+      min-height: 44px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6);
+      transition: transform 0.1s ease, border-color 0.15s ease;
+    }
+    .icon-btn:hover, .icon-btn:focus-visible { border-color: #f6c453; outline: none; }
+    .icon-btn:active { transform: scale(0.95); }
+
+    /* Mode Status Strip below top HUD (left-aligned on desktop so backglass stays clear) */
+    #hud-modes {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      gap: 6px;
+      margin-top: 8px;
+      max-width: 340px;
+    }
+
+    .mode-pill {
+      font-family: 'MedievalSharp', serif;
+      font-size: 13px;
+      letter-spacing: 0.05em;
+      padding: 4px 10px;
+      border-radius: 3px;
+      background: rgba(18, 13, 16, 0.84);
+      border: 1px solid #6b5230;
+      color: #d9c29c;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+      transition: all 0.2s ease;
+    }
+    .mode-pill.active-gold {
+      border-color: #f6c453;
+      color: #fff3cc;
+      background: rgba(88, 52, 16, 0.88);
+      box-shadow: 0 0 12px rgba(246, 196, 83, 0.45);
+    }
+    .mode-pill.active-crimson {
+      border-color: #e64c3c;
+      color: #ffe3de;
+      background: rgba(112, 20, 20, 0.9);
+      box-shadow: 0 0 14px rgba(230, 76, 60, 0.55);
+    }
+    .mode-pill.active-silver {
+      border-color: #b8d4ec;
+      color: #eef7ff;
+      background: rgba(34, 48, 66, 0.9);
+      box-shadow: 0 0 12px rgba(184, 212, 236, 0.5);
+    }
+
+    /* DRACULA Tower Unlock Letter Strip */
+    #dracula-strip {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 6px;
+      width: fit-content;
+      padding: 5px 8px;
+      background: linear-gradient(180deg, rgba(24, 14, 16, 0.9) 0%, rgba(12, 8, 12, 0.94) 100%);
+      border: 1.5px solid #9d773c;
+      border-radius: 4px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+    }
+    #dracula-strip.unlocked {
+      border-color: #ff5a45;
+      box-shadow: 0 0 16px rgba(255, 90, 69, 0.55), 0 4px 12px rgba(0, 0, 0, 0.7);
+    }
+    .dracula-letter {
+      font-family: 'MedievalSharp', serif;
+      font-size: 15px;
+      width: 24px;
+      height: 26px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 3px;
+      background: rgba(32, 22, 24, 0.9);
+      border: 1px solid #5e472a;
+      color: #7c6750;
+      transition: all 0.2s ease;
+    }
+    .dracula-letter.lit {
+      background: linear-gradient(180deg, #b82922 0%, #6d1210 100%);
+      border-color: #ffd66b;
+      color: #fff6d1;
+      text-shadow: 0 0 8px rgba(255, 214, 107, 0.9);
+      box-shadow: 0 0 10px rgba(235, 70, 50, 0.65);
+    }
+    #dracula-status {
+      font-family: 'MedievalSharp', serif;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #c8a263;
+      margin-left: 6px;
+      white-space: nowrap;
+    }
+    #dracula-strip.unlocked #dracula-status {
+      color: #ffd66b;
+      text-shadow: 0 0 8px rgba(255, 110, 60, 0.85);
+    }
+
+    /* DRACULA Sub-Word Bonus Chips */
+    #dracula-words-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      margin-top: 4px;
+      width: fit-content;
+      max-width: 340px;
+    }
+    .dracula-word-chip {
+      font-family: 'MedievalSharp', serif;
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      padding: 2px 6px;
+      border-radius: 3px;
+      background: rgba(18, 12, 14, 0.78);
+      border: 1px solid rgba(110, 82, 46, 0.55);
+      color: #8c7558;
+      transition: all 0.2s ease;
+    }
+    .dracula-word-chip.awarded {
+      background: linear-gradient(180deg, rgba(112, 70, 20, 0.92) 0%, rgba(62, 34, 12, 0.95) 100%);
+      border-color: #ffd66b;
+      color: #fff3cc;
+      text-shadow: 0 0 6px rgba(255, 214, 107, 0.8);
+      box-shadow: 0 0 8px rgba(246, 196, 83, 0.45);
+    }
+    .dracula-word-chip.active-2x {
+      border-color: #66ffaa;
+      color: #e8fff2;
+      box-shadow: 0 0 10px rgba(102, 255, 170, 0.6);
+    }
+
+    /* Callout & Voice Subtitle anchored cleanly in top-right below SFX/CAM so playfield & bottom flippers stay 100% clear */
+    #callout-wrap {
+      position: fixed;
+      top: max(64px, calc(env(safe-area-inset-top) + 56px));
+      right: max(14px, env(safe-area-inset-right));
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+      max-width: min(360px, 42vw);
+      pointer-events: none;
+      z-index: 12;
+    }
+    body.touch-active #callout-wrap {
+      top: auto;
+      right: 50%;
+      transform: translateX(50%);
+      bottom: calc(max(14px, env(safe-area-inset-bottom)) + 96px);
+      align-items: center;
+      max-width: 90vw;
+    }
+
+    #callout-banner {
+      font-family: 'MedievalSharp', serif;
+      font-size: clamp(14px, 1.5vw, 19px);
+      color: #ffe7a8;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 14px rgba(230, 140, 40, 0.65);
+      background: linear-gradient(180deg, rgba(32, 16, 18, 0.92) 0%, rgba(18, 10, 12, 0.94) 100%);
+      padding: 6px 14px;
+      border: 1.5px solid rgba(224, 174, 82, 0.85);
+      border-radius: 4px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.75);
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      text-align: right;
+    }
+    #callout-banner.visible { opacity: 1; transform: translateY(0); }
+
+    #word-bonus-toast {
+      font-family: 'MedievalSharp', serif;
+      font-size: clamp(13px, 1.45vw, 18px);
+      color: #fff6d1;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 14px rgba(255, 196, 66, 0.85);
+      background: linear-gradient(180deg, rgba(92, 48, 14, 0.94) 0%, rgba(44, 20, 12, 0.96) 100%);
+      padding: 6px 14px;
+      border: 1.5px solid #ffd66b;
+      border-radius: 4px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.8), 0 0 18px rgba(246, 196, 83, 0.45);
+      opacity: 0;
+      transform: translateY(-4px) scale(0.96);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      text-align: right;
+    }
+    #word-bonus-toast.visible { opacity: 1; transform: translateY(0) scale(1); }
+
+    #voice-subtitle {
+      font-family: 'Spectral', serif;
+      font-style: italic;
+      font-size: clamp(12px, 1.3vw, 14px);
+      line-height: 1.35;
+      color: #f6e7c8;
+      background: rgba(12, 9, 13, 0.90);
+      border: 1px solid rgba(157, 119, 60, 0.72);
+      border-right: 3px solid #d4a048;
+      border-radius: 4px;
+      padding: 7px 12px;
+      max-width: 380px;
+      text-align: right;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+      opacity: 0;
+      transition: opacity 0.25s ease, border-color 0.2s ease;
+    }
+    #voice-subtitle.visible { opacity: 1; }
+    #voice-subtitle.speaker-vlad { border-right-color: #d94c3d; }
+    #voice-subtitle.speaker-guard { border-right-color: #d4a048; }
+    #voice-subtitle.speaker-townsfolk { border-right-color: #9ec0d8; }
+    #voice-subtitle.speaker-narrator { border-right-color: #f6c453; }
+    #voice-subtitle.speaker-corvinus { border-right-color: #c98cff; }
+    #voice-subtitle.speaker-pope { border-right-color: #f4e6c8; }
+    #voice-subtitle.speaker-merchant { border-right-color: #e68a3c; }
+    #voice-subtitle.speaker-printer { border-right-color: #ff6e54; }
+    #voice-subtitle.speaker-historian { border-right-color: #5ee6b8; }
+    #voice-subtitle.speaker-stephen { border-right-color: #ffd66b; }
+    #voice-subtitle.speaker-stoker { border-right-color: #a48aff; }
+
+    /* Bribe the Guard Rescue Prompt */
+    #bribe-panel {
+      pointer-events: auto;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 20px;
+      background: linear-gradient(180deg, rgba(44, 18, 18, 0.95) 0%, rgba(18, 10, 12, 0.97) 100%);
+      border: 2px solid #e0a947;
+      border-radius: 6px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.85), 0 0 24px rgba(224, 169, 71, 0.35);
+      max-width: min(420px, 90vw);
+      text-align: center;
+    }
+    #bribe-panel.visible { display: flex; }
+
+    #bribe-title {
+      font-family: 'MedievalSharp', serif;
+      font-size: 22px;
+      color: #ffd67a;
+      letter-spacing: 0.04em;
+    }
+
+    #bribe-desc {
+      font-size: 15px;
+      color: #f2e2c6;
+      line-height: 1.35;
+    }
+
+    #bribe-bar-bg {
+      width: 100%;
+      height: 8px;
+      background: rgba(0, 0, 0, 0.65);
+      border: 1px solid #8a642c;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    #bribe-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #c83e2b, #f6c453);
+    }
+
+    .bribe-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    /* Active Timed Feature Countdown Bar (Ball 2 Nuremberg Press Frenzy / Ball 3 1476 Wallachian Campaign) */
+    #timed-feature-bar {
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      width: 100%;
+      max-width: min(330px, 84vw);
+      padding: 6px 10px;
+      border-radius: 4px;
+      background: linear-gradient(90deg, rgba(64, 22, 14, 0.94) 0%, rgba(26, 12, 16, 0.94) 100%);
+      border: 1.5px solid #ff8c3a;
+      border-left: 4px solid #ffb84a;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.78), 0 0 18px rgba(255, 110, 48, 0.42);
+    }
+    #timed-feature-bar.visible {
+      display: flex;
+    }
+    #timed-feature-bar.theme-press {
+      background: linear-gradient(90deg, rgba(84, 24, 14, 0.95) 0%, rgba(34, 12, 14, 0.95) 100%);
+      border-color: #ff6e38;
+      border-left-color: #ffaa3a;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.8), 0 0 20px rgba(255, 92, 42, 0.5);
+    }
+    #timed-feature-bar.theme-campaign {
+      background: linear-gradient(90deg, rgba(96, 20, 22, 0.96) 0%, rgba(44, 24, 12, 0.96) 100%);
+      border-color: #ffd25a;
+      border-left-color: #ff4a32;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.82), 0 0 22px rgba(255, 188, 66, 0.52);
+    }
+    .timed-feature-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+    }
+    #timed-feature-name {
+      font-family: 'MedievalSharp', serif;
+      font-size: clamp(12px, 1.35vw, 14px);
+      letter-spacing: 0.05em;
+      color: #fff4cf;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+    }
+    #timed-feature-timer {
+      font-family: 'MedievalSharp', serif;
+      font-size: clamp(15px, 1.6vw, 18px);
+      color: #ffe06b;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+      white-space: nowrap;
+    }
+    #timed-feature-detail {
+      font-family: 'Spectral', serif;
+      font-size: 12px;
+      color: #f3dcc0;
+      line-height: 1.2;
+    }
+    .timed-feature-track {
+      width: 100%;
+      height: 5px;
+      background: rgba(0, 0, 0, 0.65);
+      border: 1px solid rgba(255, 198, 92, 0.45);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    #timed-feature-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #ff4a2e, #ffd25a);
+      transition: width 0.08s linear;
+    }
+
+    /* Dynamic "What to Shoot & When" Active Objective Guide */
+    #shot-guide {
+      margin-top: 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      max-width: min(440px, 84vw);
+      padding: 5px 12px;
+      background: linear-gradient(90deg, rgba(46, 22, 16, 0.92) 0%, rgba(18, 12, 16, 0.92) 100%);
+      border: 1.5px solid #e6b450;
+      border-left: 4px solid #ffd25a;
+      border-radius: 4px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.72), 0 0 12px rgba(246, 196, 83, 0.25);
+    }
+    .shot-guide-tag {
+      font-family: 'MedievalSharp', serif;
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #1a100c;
+      background: linear-gradient(180deg, #ffe07d 0%, #d49a38 100%);
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    #shot-guide-text {
+      font-family: 'MedievalSharp', serif;
+      font-size: clamp(12px, 1.3vw, 14px);
+      color: #fff3d1;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+      line-height: 1.25;
+    }
+
+    /* Unmistakable Center-Top Jackpot / Super Jackpot Burst Banner */
+    #jackpot-banner {
+      position: fixed;
+      top: max(66px, calc(env(safe-area-inset-top) + 58px));
+      left: 50%;
+      transform: translateX(-50%) scale(0.86);
+      z-index: 16;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      max-width: min(410px, 48vw);
+      padding: 9px 20px;
+      background: radial-gradient(circle at 50% 45%, rgba(154, 34, 24, 0.96) 0%, rgba(44, 14, 16, 0.97) 100%);
+      border: 2.5px solid #ffe078;
+      border-radius: 8px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.85), 0 0 34px rgba(255, 200, 72, 0.72);
+      text-align: center;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.2), visibility 0.22s ease;
+    }
+    #jackpot-banner.visible {
+      opacity: 1;
+      visibility: visible;
+      transform: translateX(-50%) scale(1.0);
+    }
+    #jackpot-banner.super {
+      background: radial-gradient(circle at 50% 45%, rgba(186, 48, 18, 0.98) 0%, rgba(62, 16, 12, 0.98) 100%);
+      border-color: #fff0a8;
+      box-shadow: 0 14px 44px rgba(0, 0, 0, 0.9), 0 0 48px rgba(255, 214, 88, 0.9);
+    }
+    #jackpot-banner.eerie {
+      background: radial-gradient(circle at 50% 45%, rgba(22, 68, 74, 0.97) 0%, rgba(18, 14, 38, 0.98) 100%);
+      border-color: #6effd2;
+      box-shadow: 0 14px 44px rgba(0, 0, 0, 0.92), 0 0 44px rgba(84, 255, 198, 0.72);
+    }
+    #jackpot-banner.festive {
+      background: radial-gradient(circle at 50% 45%, rgba(154, 28, 36, 0.97) 0%, rgba(28, 46, 98, 0.97) 100%);
+      border-color: #ffd966;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.88), 0 0 38px rgba(244, 194, 72, 0.78);
+    }
+    #jackpot-banner.multiball {
+      background: radial-gradient(circle at 50% 45%, rgba(176, 22, 22, 0.98) 0%, rgba(56, 10, 14, 0.98) 100%);
+      border-color: #ffde6b;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.92), 0 0 54px rgba(255, 86, 48, 0.88);
+    }
+    #jackpot-banner.story {
+      background: linear-gradient(180deg, rgba(28, 18, 28, 0.95) 0%, rgba(14, 10, 18, 0.97) 100%);
+      border-color: #e6b85c;
+      box-shadow: 0 16px 46px rgba(0, 0, 0, 0.9), 0 0 42px rgba(214, 160, 72, 0.65);
+    }
+    #atmosphere-flash {
+      position: fixed;
+      inset: 0;
+      z-index: 9;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.14s ease-out;
+      background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 56%, rgba(168, 212, 255, 0.34) 100%);
+    }
+    #atmosphere-flash.flash-storm {
+      opacity: 1;
+      background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 54%, rgba(176, 218, 255, 0.42) 100%);
+    }
+    #atmosphere-flash.flash-crimson {
+      opacity: 1;
+      background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 52%, rgba(226, 72, 46, 0.44) 100%);
+    }
+    #atmosphere-flash.flash-gold {
+      opacity: 1;
+      background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 56%, rgba(235, 178, 76, 0.34) 100%);
+    }
+    .mode-pill.active-eerie {
+      border-color: #5effc8;
+      color: #e4fff6;
+      background: rgba(18, 62, 66, 0.92);
+      box-shadow: 0 0 14px rgba(94, 255, 200, 0.55);
+    }
+    #jackpot-title {
+      font-family: 'MedievalSharp', serif;
+      font-size: clamp(16px, 2.1vw, 24px);
+      letter-spacing: 0.06em;
+      color: #fff4c8;
+      text-shadow: 0 3px 10px rgba(0, 0, 0, 0.95), 0 0 18px rgba(255, 198, 66, 0.9);
+    }
+    #jackpot-amount {
+      font-family: 'MedievalSharp', serif;
+      font-size: clamp(14px, 1.7vw, 20px);
+      color: #ffd65a;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+    }
+
+    /* End-of-Ball Bonus Breakdown & Ball 3 Epilogue Modals */
+    #ball-bonus-overlay,
+    #epilogue-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 19;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(10, 7, 10, 0.68);
+      pointer-events: auto;
+    }
+    #ball-bonus-overlay.visible,
+    #epilogue-overlay.visible {
+      display: flex;
+    }
+    @keyframes storyCardReveal {
+      from { opacity: 0; transform: translateY(16px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    #epilogue-overlay.visible .ball-bonus-card {
+      animation: storyCardReveal 0.55s cubic-bezier(0.2, 0.85, 0.3, 1.05) forwards;
+    }
+    .ball-bonus-card {
+      width: min(460px, 92vw);
+      background: linear-gradient(180deg, rgba(34, 17, 20, 0.96) 0%, rgba(14, 9, 13, 0.98) 100%);
+      border: 2px solid #e6b450;
+      border-radius: 6px;
+      padding: 20px 24px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.88), 0 0 28px rgba(230, 180, 80, 0.32);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      text-align: center;
+    }
+    .epilogue-body {
+      font-family: 'Spectral', Georgia, serif;
+      font-size: clamp(14px, 1.6vw, 16px);
+      line-height: 1.5;
+      color: #f2e2c6;
+      text-align: left;
+      background: rgba(16, 11, 14, 0.78);
+      border: 1px solid rgba(157, 119, 60, 0.5);
+      border-radius: 4px;
+      padding: 12px 14px;
+    }
+    #bb-header {
+      font-family: 'MedievalSharp', serif;
+      font-size: clamp(20px, 2.8vw, 26px);
+      color: #fff1cc;
+      letter-spacing: 0.06em;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+    }
+    #bb-sub {
+      font-family: 'MedievalSharp', serif;
+      font-size: 13px;
+      color: #d9a853;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-top: -6px;
+    }
+    .bb-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      margin: 4px 0;
+      text-align: left;
+    }
+    .bb-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      padding: 6px 10px;
+      background: rgba(16, 11, 14, 0.78);
+      border: 1px solid rgba(157, 119, 60, 0.45);
+      border-radius: 4px;
+      font-size: 14px;
+      color: #ebd9b8;
+    }
+    .bb-row-val {
+      font-family: 'MedievalSharp', serif;
+      font-size: 16px;
+      color: #ffd978;
+      text-align: right;
+      white-space: nowrap;
+    }
+    .bb-words-list {
+      font-family: 'MedievalSharp', serif;
+      font-size: 13px;
+      color: #a8e4ff;
+      display: block;
+      margin-top: 2px;
+    }
+    .bb-total-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      background: linear-gradient(90deg, rgba(112, 34, 24, 0.85) 0%, rgba(76, 44, 16, 0.88) 100%);
+      border: 1.5px solid #ffd66b;
+      border-radius: 4px;
+      font-family: 'MedievalSharp', serif;
+      font-size: 19px;
+      color: #fff6d6;
+    }
+    .bb-total-row strong {
+      color: #ffe27a;
+      font-size: 22px;
+    }
+
+    /* Streamlined Collapsible Goals Drawer */
+    #hud-sidebar-compact {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 5px;
+      max-width: min(330px, 78vw);
+    }
+    #hud-modes {
+      display: none;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      gap: 5px;
+      max-width: 320px;
+      padding: 6px;
+      background: rgba(14, 10, 13, 0.88);
+      border: 1px solid rgba(157, 119, 60, 0.65);
+      border-radius: 4px;
+    }
+    #hud-modes.expanded {
+      display: flex;
+    }
+    #hud-quick-status {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    .compact-toggle-btn {
+      pointer-events: auto;
+      font-family: 'MedievalSharp', serif;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      color: #ffe7a8;
+      background: rgba(34, 20, 22, 0.9);
+      border: 1px solid #9d773c;
+      border-radius: 3px;
+      padding: 4px 8px;
+      min-height: 28px;
+      cursor: pointer;
+    }
+
+    /* Bottom Controls Hint / Mobile Touch Bar */
+    #hud-bottom {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 10px;
+      width: 100%;
+    }
+
+    #controls-hint {
+      font-size: 13px;
+      color: #cdb894;
+      background: rgba(14, 10, 13, 0.78);
+      border: 1px solid rgba(157, 119, 60, 0.45);
+      border-radius: 4px;
+      padding: 6px 12px;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+    }
+
+    #plunger-meter {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      background: rgba(18, 12, 14, 0.88);
+      border: 1.5px solid #b8883c;
+      border-radius: 4px;
+      padding: 6px 12px;
+      pointer-events: auto;
+    }
+    #plunger-meter.visible { display: flex; }
+
+    .plunger-track {
+      position: relative;
+      width: 108px;
+      height: 11px;
+      background: #1a1112;
+      border: 1px solid #7d5b28;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    #plunger-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #b86a24, #ffd25a);
+    }
+    #plunger-sweetspot {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 16%;
+      left: 64%;
+      background: rgba(74, 240, 150, 0.35);
+      border-left: 1.5px solid #66ffaa;
+      border-right: 1.5px solid #66ffaa;
+      pointer-events: none;
+      transition: left 0.15s ease;
+    }
+
+    /* Mobile Touch Controls */
+    #touch-controls {
+      display: none;
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 9;
+    }
+    body.touch-active #touch-controls { display: block; }
+
+    .touch-flipper {
+      position: absolute;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      width: 38vw;
+      max-width: 170px;
+      height: 76px;
+      pointer-events: auto;
+      font-family: 'MedievalSharp', serif;
+      font-size: 16px;
+      letter-spacing: 0.05em;
+      color: #f6e4be;
+      background: linear-gradient(180deg, rgba(46, 28, 24, 0.78) 0%, rgba(20, 12, 14, 0.86) 100%);
+      border: 2px solid rgba(196, 152, 74, 0.75);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+    }
+    .touch-flipper:active, .touch-flipper.pressed {
+      background: rgba(145, 76, 30, 0.88);
+      border-color: #ffd67a;
+      transform: scale(0.97);
+    }
+    #btn-left-flipper { left: max(12px, env(safe-area-inset-left)); }
+    #btn-right-flipper { right: max(12px, env(safe-area-inset-right)); }
+
+    #btn-touch-nudge {
+      position: absolute;
+      left: max(14px, env(safe-area-inset-left));
+      bottom: calc(max(14px, env(safe-area-inset-bottom)) + 88px);
+      min-width: 78px;
+      min-height: 44px;
+      padding: 6px 12px;
+      pointer-events: auto;
+      font-family: 'MedievalSharp', serif;
+      font-size: 14px;
+      color: #f4e6c8;
+      background: linear-gradient(180deg, rgba(56, 34, 24, 0.84) 0%, rgba(24, 14, 14, 0.9) 100%);
+      border: 1.5px solid #c99944;
+      border-radius: 6px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+    }
+    #btn-touch-nudge:active {
+      transform: scale(0.95);
+      border-color: #ffd67a;
+    }
+
+    #btn-touch-launch {
+      position: absolute;
+      right: max(14px, env(safe-area-inset-right));
+      bottom: calc(max(14px, env(safe-area-inset-bottom)) + 88px);
+      min-width: 94px;
+      min-height: 48px;
+      padding: 8px 14px;
+      pointer-events: auto;
+      font-family: 'MedievalSharp', serif;
+      font-size: 15px;
+      color: #fff3d1;
+      background: linear-gradient(180deg, #8a2c22 0%, #4d1512 100%);
+      border: 2px solid #f0b952;
+      border-radius: 6px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.7);
+      display: none;
+      touch-action: none;
+    }
+    #btn-touch-launch.visible { display: flex; align-items: center; justify-content: center; }
+
+    /* Fullscreen Title & Game Over Screens over live 3D scene */
+    .screen-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: radial-gradient(circle at 50% 42%, rgba(16, 10, 14, 0.35) 0%, rgba(8, 6, 10, 0.82) 100%);
+      pointer-events: auto;
+      text-align: center;
+      transition: opacity 0.3s ease;
+    }
+    .screen-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+      display: none;
+    }
+    .screen-overlay.title-minimal {
+      justify-content: flex-end;
+      padding-bottom: max(28px, calc(env(safe-area-inset-bottom) + 22px));
+      background: linear-gradient(180deg, rgba(8, 6, 10, 0.08) 0%, rgba(8, 6, 10, 0.12) 60%, rgba(8, 6, 10, 0.68) 100%);
+    }
+    .screen-overlay.title-minimal .title-frame {
+      padding: 18px 34px 20px;
+      gap: 12px;
+      background: linear-gradient(180deg, rgba(24, 14, 17, 0.82) 0%, rgba(12, 8, 12, 0.88) 100%);
+    }
+
+    .title-frame {
+      background: linear-gradient(180deg, rgba(24, 14, 17, 0.90) 0%, rgba(12, 8, 12, 0.94) 100%);
+      border: 2px solid #c99944;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.85), inset 0 0 28px rgba(196, 140, 52, 0.16);
+      border-radius: 6px;
+      padding: 28px 34px;
+      max-width: min(520px, 92vw);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .crest-tag {
+      font-family: 'MedievalSharp', serif;
+      font-size: 13px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #d9a853;
+    }
+
+    h1.game-title {
+      font-family: 'MedievalSharp', serif;
+      font-size: clamp(32px, 5.5vw, 50px);
+      line-height: 1.05;
+      color: #fff1cc;
+      text-shadow: 0 4px 14px rgba(0, 0, 0, 0.95), 0 0 22px rgba(212, 130, 38, 0.45);
+    }
+
+    .subtitle {
+      font-size: clamp(14px, 2vw, 17px);
+      color: #e4d1b0;
+      line-height: 1.45;
+      max-width: 440px;
+    }
+
+    .rules-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 2px;
+    }
+    .rule-chip {
+      font-size: 13px;
+      color: #f3dfb8;
+      background: rgba(44, 28, 22, 0.72);
+      border: 1px solid rgba(186, 138, 66, 0.5);
+      border-radius: 4px;
+      padding: 4px 10px;
+    }
+
+    .primary-btn {
+      font-family: 'MedievalSharp', serif;
+      font-size: 20px;
+      letter-spacing: 0.08em;
+      color: #fff6dc;
+      background: linear-gradient(180deg, #9c2b22 0%, #5b1411 100%);
+      border: 2px solid #e6b450;
+      border-radius: 5px;
+      padding: 12px 34px;
+      min-height: 48px;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 232, 170, 0.35);
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+    .primary-btn:hover, .primary-btn:focus-visible { filter: brightness(1.14); outline: none; }
+    .primary-btn:active { transform: scale(0.97); }
+    .primary-btn[disabled] { opacity: 0.6; cursor: wait; }
+
+    .secondary-btn {
+      font-family: 'MedievalSharp', serif;
+      font-size: 15px;
+      color: #e5d2b0;
+      background: rgba(28, 20, 22, 0.9);
+      border: 1.5px solid #8a6d3f;
+      border-radius: 5px;
+      padding: 10px 18px;
+      min-height: 44px;
+      cursor: pointer;
+    }
+
+    .gameover-stats {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      width: 100%;
+      margin: 4px 0;
+    }
+    .go-box {
+      background: rgba(14, 10, 12, 0.8);
+      border: 1px solid #7d5d2e;
+      border-radius: 4px;
+      padding: 8px 10px;
+    }
+    .go-box .stat-label { font-size: 11px; }
+    .go-box .stat-value { font-size: 22px; }
+
+    /* Quick Animated Table Tour Callout Card */
+    #tour-banner {
+      position: fixed;
+      left: 50%;
+      bottom: max(58px, calc(env(safe-area-inset-bottom) + 54px));
+      transform: translateX(-50%) translateY(12px);
+      z-index: 15;
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 12px 22px 10px;
+      min-width: min(360px, 88vw);
+      max-width: min(480px, 92vw);
+      background: linear-gradient(180deg, rgba(30, 15, 18, 0.94) 0%, rgba(14, 9, 12, 0.96) 100%);
+      border: 2px solid #e6b450;
+      border-radius: 6px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.85), 0 0 24px rgba(230, 180, 80, 0.3);
+      text-align: center;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease;
+    }
+    #tour-banner.visible {
+      opacity: 1;
+      visibility: visible;
+      transform: translateX(-50%) translateY(0);
+    }
+    .tour-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    #tour-step-badge {
+      font-family: 'MedievalSharp', serif;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      color: #1a100c;
+      background: linear-gradient(180deg, #ffd978 0%, #d49a38 100%);
+      padding: 2px 8px;
+      border-radius: 3px;
+      font-weight: 700;
+    }
+    #tour-title {
+      font-family: 'MedievalSharp', serif;
+      font-size: clamp(18px, 2.4vw, 24px);
+      letter-spacing: 0.05em;
+      color: #fff1cc;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9), 0 0 14px rgba(240, 165, 55, 0.55);
+    }
+    #tour-desc {
+      font-size: clamp(13px, 1.5vw, 15px);
+      color: #ecdac0;
+      line-height: 1.35;
+    }
+    .tour-footer {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      margin-top: 2px;
+    }
+    .tour-progress-bg {
+      flex: 1;
+      height: 5px;
+      background: rgba(0, 0, 0, 0.65);
+      border: 1px solid #7d5b28;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    #tour-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #d94c3d, #ffd25a);
+    }
+    #btn-skip-tour {
+      font-family: 'MedievalSharp', serif;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      color: #ffe7a8;
+      background: rgba(66, 26, 22, 0.9);
+      border: 1px solid #c99944;
+      border-radius: 4px;
+      padding: 5px 12px;
+      min-height: 30px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: filter 0.15s ease;
+    }
+    #btn-skip-tour:hover { filter: brightness(1.18); }
+
+    /* Epilogue Modern Legacy Timeline & Effect Badge */
+    .epilogue-timeline {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 2px;
+      text-align: left;
+    }
+    .epilogue-stage {
+      background: rgba(20, 13, 18, 0.88);
+      border: 1px solid rgba(196, 146, 68, 0.55);
+      border-radius: 4px;
+      padding: 8px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .epilogue-era {
+      font-family: 'MedievalSharp', serif;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: #ffd678;
+      text-transform: uppercase;
+    }
+    .epilogue-stage-title {
+      font-family: 'MedievalSharp', serif;
+      font-size: 13px;
+      color: #fff2d6;
+      line-height: 1.2;
+    }
+    .epilogue-stage-desc {
+      font-size: 12px;
+      color: #d9c6a5;
+      line-height: 1.3;
+    }
+    #epilogue-effect-badge {
+      font-family: 'MedievalSharp', serif;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      color: #e4fff6;
+      background: linear-gradient(90deg, rgba(20, 68, 72, 0.92) 0%, rgba(42, 24, 68, 0.92) 100%);
+      border: 1.5px solid #5effc8;
+      border-radius: 4px;
+      padding: 7px 12px;
+      box-shadow: 0 0 16px rgba(94, 255, 200, 0.35);
+    }
+
+    /* Title Screen Champion Badge & Leaderboard Drawer */
+    .title-actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+    }
+    #title-champion-badge {
+      font-family: 'MedievalSharp', serif;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      color: #ffd978;
+      background: rgba(34, 20, 18, 0.82);
+      border: 1px solid rgba(201, 153, 68, 0.65);
+      border-radius: 4px;
+      padding: 4px 12px;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+    }
+    #title-leaderboard-panel {
+      display: none;
+      width: 100%;
+      margin-top: 2px;
+      background: rgba(12, 8, 12, 0.88);
+      border: 1px solid rgba(196, 146, 68, 0.65);
+      border-radius: 5px;
+      padding: 10px 12px;
+      text-align: left;
+    }
+    #title-leaderboard-panel.visible {
+      display: block;
+    }
+
+    /* Arcade High Score Leaderboard & 3-Letter Initials Entry */
+    .lb-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid rgba(196, 146, 68, 0.45);
+    }
+    .lb-title {
+      font-family: 'MedievalSharp', serif;
+      font-size: 14px;
+      letter-spacing: 0.1em;
+      color: #ffd678;
+      text-transform: uppercase;
+    }
+    .lb-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 180px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .lb-row {
+      display: grid;
+      grid-template-columns: 32px 54px 1fr auto;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 8px;
+      background: rgba(24, 16, 20, 0.78);
+      border: 1px solid rgba(125, 93, 46, 0.42);
+      border-radius: 3px;
+      font-family: 'MedievalSharp', serif;
+      font-size: 14px;
+      color: #ebd9b8;
+    }
+    .lb-row.top-rank {
+      border-color: rgba(246, 196, 83, 0.68);
+      background: rgba(54, 32, 18, 0.72);
+    }
+    .lb-row.highlight {
+      border-color: #66ffaa;
+      background: linear-gradient(90deg, rgba(24, 72, 54, 0.86) 0%, rgba(44, 34, 18, 0.88) 100%);
+      color: #fff6d6;
+      box-shadow: 0 0 12px rgba(102, 255, 170, 0.35);
+    }
+    .lb-rank { color: #c8a263; }
+    .lb-initials { color: #ffe28a; letter-spacing: 0.16em; }
+    .lb-score { text-align: right; color: #fff2d6; }
+    .lb-date { font-family: 'Spectral', serif; font-size: 12px; color: #b7a284; }
+
+    #go-leaderboard-wrap {
+      width: 100%;
+      background: rgba(12, 8, 12, 0.84);
+      border: 1px solid rgba(157, 119, 60, 0.6);
+      border-radius: 5px;
+      padding: 10px 12px;
+      text-align: left;
+    }
+
+    #initials-entry {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 10px 12px;
+      background: linear-gradient(180deg, rgba(58, 24, 22, 0.9) 0%, rgba(22, 12, 16, 0.94) 100%);
+      border: 1.5px solid #f6c453;
+      border-radius: 5px;
+      box-shadow: 0 0 20px rgba(246, 196, 83, 0.25);
+    }
+    #initials-entry.visible {
+      display: flex;
+    }
+    .initials-prompt {
+      font-family: 'MedievalSharp', serif;
+      font-size: 14px;
+      letter-spacing: 0.08em;
+      color: #ffe28a;
+      text-transform: uppercase;
+    }
+    .initials-hint {
+      font-size: 12px;
+      color: #d9c6a5;
+    }
+    .initials-drums {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+    .initial-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .initial-step-btn {
+      width: 48px;
+      height: 44px;
+      font-family: 'MedievalSharp', serif;
+      font-size: 18px;
+      color: #ffe7a8;
+      background: linear-gradient(180deg, #332022 0%, #1a1012 100%);
+      border: 1.5px solid #b8883c;
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: manipulation;
+    }
+    .initial-step-btn:active {
+      background: #6e351e;
+      border-color: #ffd67a;
+      transform: scale(0.95);
+    }
+    .initial-char-box {
+      width: 48px;
+      height: 48px;
+      font-family: 'MedievalSharp', serif;
+      font-size: 28px;
+      color: #fff6dc;
+      background: rgba(12, 8, 10, 0.92);
+      border: 2px solid #8a642c;
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-shadow: 0 0 10px rgba(255, 214, 107, 0.65);
+    }
+    .initial-char-box.active {
+      border-color: #ffd66b;
+      background: rgba(82, 34, 20, 0.92);
+      box-shadow: 0 0 14px rgba(255, 214, 107, 0.55);
+    }
+
+    #gameover-overlay .title-frame {
+      max-height: 94dvh;
+      overflow-y: auto;
+      padding: 20px 26px;
+      gap: 10px;
+    }
+    #epilogue-overlay .ball-bonus-card {
+      width: min(520px, 94vw);
+      max-height: 92dvh;
+      overflow-y: auto;
+    }
+    #epilogue-overlay.visible .ball-bonus-card {
+      animation: storyCardReveal 0.22s ease-out forwards;
+    }
+
+    /* Hide touch controls & floating callouts when a modal or tour is open */
+    body.modal-open #touch-controls,
+    body.modal-open #callout-wrap,
+    body.tour-open #callout-wrap {
+      display: none !important;
+    }
+
+    /* Mobile Plunger & Callout Non-Overlap when Touch Controls are Active */
+    body.touch-active #callout-wrap {
+      top: auto;
+      right: 50%;
+      transform: translateX(50%);
+      bottom: calc(max(14px, env(safe-area-inset-bottom)) + 150px);
+      align-items: center;
+      max-width: 90vw;
+    }
+    body.touch-active #callout-banner,
+    body.touch-active #word-bonus-toast,
+    body.touch-active #voice-subtitle {
+      text-align: center;
+    }
+    body.touch-active #plunger-meter {
+      position: fixed;
+      right: max(14px, env(safe-area-inset-right));
+      bottom: calc(max(14px, env(safe-area-inset-bottom)) + 144px);
+      z-index: 11;
+      padding: 5px 10px;
+    }
+    body.touch-active #btn-launch-desktop {
+      display: none;
+    }
+    body.touch-active #tour-banner {
+      bottom: calc(max(14px, env(safe-area-inset-bottom)) + 150px);
+    }
+
+    /* Responsive Portrait Phone Adjustments (keep top-left host Play menu & playfield clear) */
+    @media (max-width: 640px) {
+      #hud-top {
+        padding-left: 52px;
+        gap: 6px;
+      }
+      .hud-plate {
+        padding: 5px 8px;
+      }
+      .hud-stats {
+        gap: 8px;
+      }
+      .stat-item {
+        min-width: 44px;
+      }
+      .stat-item.desktop-only {
+        display: none;
+      }
+      .stat-value {
+        font-size: 16px;
+      }
+      .hud-right-group {
+        gap: 4px;
+      }
+      #btn-zoom-in, #btn-zoom-out {
+        display: none;
+      }
+      .icon-btn {
+        font-size: 12px;
+        padding: 6px 8px;
+      }
+      #dracula-words-strip {
+        display: none;
+      }
+      #hud-sidebar-compact {
+        max-width: 92vw;
+      }
+      .mode-pill {
+        font-size: 11px;
+        padding: 3px 7px;
+      }
+      #dracula-strip {
+        padding: 3px 6px;
+        gap: 3px;
+      }
+      .dracula-letter {
+        font-size: 12px;
+        width: 19px;
+        height: 21px;
+      }
+      #dracula-status {
+        font-size: 10px;
+      }
+      #timed-feature-bar {
+        padding: 4px 8px;
+        gap: 3px;
+        max-width: 92vw;
+      }
+      #timed-feature-detail {
+        display: none;
+      }
+      #shot-guide {
+        padding: 4px 8px;
+      }
+      #jackpot-banner {
+        top: max(278px, calc(env(safe-area-inset-top) + 272px));
+        max-width: 88vw;
+        padding: 7px 14px;
+      }
+      #controls-hint {
+        display: none;
+      }
+      #tour-banner {
+        bottom: calc(max(14px, env(safe-area-inset-bottom)) + 150px);
+        padding: 10px 14px 8px;
+      }
+      #epilogue-overlay {
+        padding: 10px;
+      }
+      #epilogue-overlay .ball-bonus-card {
+        padding: 14px 14px;
+        gap: 7px;
+      }
+      #epilogue-header {
+        font-size: 18px !important;
+      }
+      .epilogue-body {
+        font-size: 13px;
+        line-height: 1.38;
+        padding: 9px 10px;
+      }
+      .epilogue-timeline {
+        grid-template-columns: 1fr;
+        gap: 5px;
+      }
+      .epilogue-stage {
+        padding: 6px 8px;
+        gap: 2px;
+      }
+      #epilogue-effect-badge {
+        font-size: 11px;
+        padding: 6px 8px;
+      }
+      .title-frame {
+        padding: 16px 16px;
+      }
+      #gameover-overlay .title-frame {
+        padding: 14px 14px;
+      }
+      .lb-list {
+        max-height: 136px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="atmosphere-flash" aria-hidden="true"></div>
+
+  <!-- Active Gameplay HUD -->
+  <div id="ui-root">
+    <div>
+      <div id="hud-top">
+        <div class="hud-plate hud-stats" aria-label="Game stats">
+          <div class="stat-item">
+            <span class="stat-label">Score</span>
+            <span class="stat-value" id="hud-score">0</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Story</span>
+            <span class="stat-value gold" id="hud-story">0</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Ball</span>
+            <span class="stat-value" id="hud-ball">1 / 3</span>
+          </div>
+          <div class="stat-item desktop-only">
+            <span class="stat-label">Act</span>
+            <span class="stat-value gold" id="hud-ball-act" style="font-size:15px;">The Exile</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Mult</span>
+            <span class="stat-value silver" id="hud-mult">1x</span>
+          </div>
+        </div>
+        <div class="hud-right-group">
+          <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound">SFX</button>
+          <button id="btn-zoom-out" class="icon-btn" type="button" aria-label="Zoom out" title="Zoom Out (-)">−</button>
+          <button id="btn-zoom-in" class="icon-btn" type="button" aria-label="Zoom in" title="Zoom In (+)">+</button>
+          <button id="btn-cam" class="icon-btn" type="button" aria-label="Cycle camera angle" title="Switch Camera (C)">CAM</button>
+        </div>
+      </div>
+
+      <div id="hud-sidebar-compact">
+        <div id="dracula-strip" aria-label="DRACULA Tower Unlock Progress">
+          <span class="dracula-letter" data-idx="0">D</span>
+          <span class="dracula-letter" data-idx="1">R</span>
+          <span class="dracula-letter" data-idx="2">A</span>
+          <span class="dracula-letter" data-idx="3">C</span>
+          <span class="dracula-letter" data-idx="4">U</span>
+          <span class="dracula-letter" data-idx="5">L</span>
+          <span class="dracula-letter" data-idx="6">A</span>
+          <span id="dracula-status">LOCKED 0/7</span>
+        </div>
+
+        <div id="dracula-words-strip" aria-label="DRACULA Bonus Sub-Words">
+          <span class="dracula-word-chip" data-word="ARC">ARC</span>
+          <span class="dracula-word-chip" data-word="CARD">CARD</span>
+          <span class="dracula-word-chip" data-word="CLAD">CLAD</span>
+          <span class="dracula-word-chip" data-word="LAUD">LAUD</span>
+          <span class="dracula-word-chip" data-word="DUAL">DUAL</span>
+          <span class="dracula-word-chip" data-word="DRACUL">DRACUL</span>
+        </div>
+
+        <div id="hud-quick-status">
+          <span class="mode-pill" id="pill-bribe">Bribe: 10,000</span>
+          <span class="mode-pill" id="pill-outlane">Kickback: Off</span>
+          <span class="mode-pill active-silver" id="pill-raven">Crow: 1 Left</span>
+          <span class="mode-pill" id="pill-tower">Jackpot: 1M</span>
+          <span class="mode-pill active-gold" id="pill-story-combo" style="display:none;">Combo Ready</span>
+          <span class="mode-pill active-eerie" id="pill-legacy" style="display:none;">Legacy 2x</span>
+          <button id="btn-toggle-goals" class="compact-toggle-btn" type="button" aria-expanded="false">GOALS 0/3</button>
+        </div>
+
+        <div id="hud-modes">
+          <span class="mode-pill active-gold" id="pill-skillshot">Skill Shot: Visegrád Tower</span>
+          <span class="mode-pill" id="pill-mode1">Forged Letter</span>
+          <span class="mode-pill" id="pill-mode2">Brașov Market</span>
+          <span class="mode-pill" id="pill-mode3">Nuremberg Press</span>
+          <span class="mode-pill" id="pill-stake">Silver Stake</span>
+          <span class="mode-pill" id="pill-night-living">Right Ramp 0/15</span>
+          <span class="mode-pill" id="pill-romani">Left 3× (0/3)</span>
+          <span class="mode-pill" id="pill-wizard">Whitby Abbey (0/3)</span>
+        </div>
+
+        <div id="timed-feature-bar" role="status" aria-live="polite">
+          <div class="timed-feature-top">
+            <span id="timed-feature-name">NUREMBERG PRESS FRENZY</span>
+            <span id="timed-feature-timer">20s</span>
+          </div>
+          <div id="timed-feature-detail">Ramps +6K &amp; Bumpers +2.5K • Boosted Story Points</div>
+          <div class="timed-feature-track"><div id="timed-feature-fill"></div></div>
+        </div>
+
+        <div id="shot-guide" role="status" aria-live="polite">
+          <span class="shot-guide-tag">SHOOT</span>
+          <span id="shot-guide-text">PLUNGE FOR VISEGRÁD TOWER SKILL SHOT (100K)</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="jackpot-banner" aria-live="assertive">
+      <div id="jackpot-title">GOLD TOWER JACKPOT!</div>
+      <div id="jackpot-amount">+1,000,000</div>
+    </div>
+
+    <div id="ball-bonus-overlay" role="dialog" aria-label="End of Ball Bonus">
+      <div class="ball-bonus-card">
+        <div id="bb-header">BALL 1 BONUS</div>
+        <div id="bb-sub">THE EXILE</div>
+        <div class="bb-rows">
+          <div class="bb-row">
+            <span>Townsfolk Hit</span>
+            <span class="bb-row-val" id="bb-townsfolk">0 × 1,500 = +0</span>
+          </div>
+          <div class="bb-row">
+            <span>Story Points Earned</span>
+            <span class="bb-row-val" id="bb-story">0 × 10 = +0</span>
+          </div>
+          <div class="bb-row">
+            <div>
+              <span>Words Spelled</span>
+              <span class="bb-words-list" id="bb-words">None</span>
+            </div>
+            <span class="bb-row-val" id="bb-words-pts">+0</span>
+          </div>
+          <div class="bb-row">
+            <span>Silver Stake Defense</span>
+            <span class="bb-row-val" id="bb-stake">Not Secured</span>
+          </div>
+          <div class="bb-row">
+            <span>Bonus Multiplier</span>
+            <span class="bb-row-val" id="bb-mult">×1</span>
+          </div>
+        </div>
+        <div class="bb-total-row">
+          <span>TOTAL BALL BONUS</span>
+          <strong id="bb-total">+0</strong>
+        </div>
+        <button id="btn-ball-bonus-continue" class="primary-btn" type="button">CONTINUE [SPACE]</button>
+      </div>
+    </div>
+
+    <div id="epilogue-overlay" role="dialog" aria-label="Historical Epilogue">
+      <div class="ball-bonus-card">
+        <div class="crest-tag">BALL 3 POST-MULTIBALL EPILOGUE • MODERN LEGACY</div>
+        <div id="epilogue-header" style="font-family:'MedievalSharp',serif;font-size:23px;color:#fff1cc;">HOW 15TH-CENTURY PAMPHLETS FORGED MODERN DRACULA</div>
+        <div class="epilogue-body">
+          After Vlad reclaimed Wallachia in 1476, his short final reign ended in battle, yet the printed pamphlets outlived every kingdom. Furious over broken trade monopolies, Saxon merchants in Brasov and printers in Nuremberg flooded Europe with sensational broadsheets portraying their political rival as a blood-soaked monster. Four centuries later, Bram Stoker fused those woodcuts with Carpathian folklore, and modern cinema, novels, and pop culture inherited that viral medieval smear campaign as the immortal vampire legend we know today.
+        </div>
+        <div class="epilogue-timeline" aria-label="Legacy timeline from pamphlets to modern myth">
+          <div class="epilogue-stage">
+            <span class="epilogue-era">1463 • PRESS</span>
+            <span class="epilogue-stage-title">Viral Broadsheets</span>
+            <span class="epilogue-stage-desc">Nuremberg woodcuts turned border warfare into lurid European bestsellers.</span>
+          </div>
+          <div class="epilogue-stage">
+            <span class="epilogue-era">1897 • NOVEL</span>
+            <span class="epilogue-stage-title">Gothic Mythmaking</span>
+            <span class="epilogue-stage-desc">Bram Stoker blended the Voivode name with nocturnal Transylvanian lore.</span>
+          </div>
+          <div class="epilogue-stage">
+            <span class="epilogue-era">TODAY • LEGACY</span>
+            <span class="epilogue-stage-title">Modern Dracula</span>
+            <span class="epilogue-stage-desc">Castles, capes, and silver stakes still echo those 15th-century pamphlets.</span>
+          </div>
+        </div>
+        <div id="epilogue-effect-badge">MODERN LEGACY AWAKENED: +50,000 BONUS • 2X SCORING &amp; GOTHIC NIGHTFALL ACTIVE</div>
+        <button id="btn-epilogue-continue" class="primary-btn" type="button">CONTINUE [SPACE]</button>
+      </div>
+    </div>
+
+    <div id="callout-wrap">
+      <div id="callout-banner">THE DRACUL RETURN!</div>
+      <div id="word-bonus-toast">WORD BONUS: DRACUL! +25,000</div>
+      <div id="voice-subtitle"></div>
+
+      <div id="bribe-panel" role="dialog" aria-label="Bribe the Guard">
+        <div id="bribe-title">GUARD HALTS VLAD!</div>
+        <div id="bribe-desc">Spend <strong id="bribe-cost-text">10,000</strong> Story Points to bribe the guard and rescue your ball? (1 bribe per ball)</div>
+        <div id="bribe-bar-bg"><div id="bribe-bar-fill"></div></div>
+        <div class="bribe-actions">
+          <button id="btn-bribe-yes" class="primary-btn" type="button">BRIBE GUARD [B]</button>
+          <button id="btn-bribe-no" class="secondary-btn" type="button">LET DRAIN [ESC]</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="tour-banner" role="status" aria-live="polite">
+      <div class="tour-header">
+        <span id="tour-step-badge">1 / 3</span>
+        <span id="tour-title">SPELL DRACULA</span>
+      </div>
+      <div id="tour-desc">Hit the crimson house targets along both walls to unlock the Clock Tower.</div>
+      <div class="tour-footer">
+        <div class="tour-progress-bg"><div id="tour-progress-fill"></div></div>
+        <button id="btn-skip-tour" type="button">SKIP [SPACE]</button>
+      </div>
+    </div>
+
+    <div id="hud-bottom">
+      <div id="controls-hint">Flippers / Aim: Z / X or ← / → &nbsp;•&nbsp; Launch / Fire: Space / ↓ &nbsp;•&nbsp; Nudge: Shift / ↑ &nbsp;•&nbsp; Cam: C &nbsp;•&nbsp; Zoom: Scroll / + −</div>
+      <div id="plunger-meter">
+        <span class="stat-label">Plunger</span>
+        <div class="plunger-track"><div id="plunger-fill"></div><div id="plunger-sweetspot"></div></div>
+        <button id="btn-launch-desktop" class="secondary-btn" type="button" style="padding:4px 10px;min-height:32px;font-size:13px;">LAUNCH</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Touch Flipper, Nudge & Launch Controls -->
+  <div id="touch-controls">
+    <button id="btn-left-flipper" class="touch-flipper" type="button">LEFT FLIPPER</button>
+    <button id="btn-right-flipper" class="touch-flipper" type="button">RIGHT FLIPPER</button>
+    <button id="btn-touch-nudge" type="button">NUDGE</button>
+    <button id="btn-touch-launch" type="button">HOLD / DRAG LAUNCH</button>
+  </div>
+
+  <!-- Title Overlay -->
+  <div id="title-overlay" class="screen-overlay title-minimal">
+    <div class="title-frame">
+      <h1 class="game-title">DRACUL</h1>
+      <div id="title-champion-badge">GRAND CHAMPION: VLD • 150,000</div>
+      <div class="title-actions-row">
+        <button id="btn-start" class="primary-btn" type="button" data-gate="loading" disabled>LOADING TABLE...</button>
+        <button id="btn-title-leaderboard" class="secondary-btn" type="button" aria-expanded="false">HIGH SCORES</button>
+      </div>
+      <div id="title-leaderboard-panel" aria-label="High Score Leaderboard">
+        <div class="lb-header">
+          <span class="lb-title">Hall of Chronicles</span>
+          <button id="btn-close-title-lb" class="compact-toggle-btn" type="button">CLOSE</button>
+        </div>
+        <div id="title-leaderboard-list" class="lb-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over Overlay -->
+  <div id="gameover-overlay" class="screen-overlay hidden">
+    <div class="title-frame">
+      <div class="crest-tag">DRACUL • Chronicle Complete</div>
+      <h1 class="game-title">EXILE ENDED</h1>
+      <div class="gameover-stats">
+        <div class="go-box">
+          <div class="stat-label">Final Score</div>
+          <div class="stat-value" id="go-score">0</div>
+        </div>
+        <div class="go-box">
+          <div class="stat-label">Best Score</div>
+          <div class="stat-value gold" id="go-best">0</div>
+        </div>
+        <div class="go-box">
+          <div class="stat-label">Story Points</div>
+          <div class="stat-value gold" id="go-story">0</div>
+        </div>
+        <div class="go-box">
+          <div class="stat-label">Ramps Cleared</div>
+          <div class="stat-value silver" id="go-ramps">0</div>
+        </div>
+      </div>
+
+      <!-- 3-Letter Arcade Initials Entry -->
+      <div id="initials-entry" role="group" aria-label="Enter High Score Initials">
+        <div class="initials-prompt">NEW CHRONICLE RECORD! ENTER INITIALS</div>
+        <div class="initials-hint" id="initials-hint">Type A to Z or tap arrows, then save</div>
+        <div class="initials-drums">
+          <div class="initial-slot" data-slot="0">
+            <button class="initial-step-btn" type="button" data-slot="0" data-dir="1" aria-label="First initial next letter">▲</button>
+            <button class="initial-char-box active" type="button" id="init-char-0" data-slot="0" aria-label="First initial">A</button>
+            <button class="initial-step-btn" type="button" data-slot="0" data-dir="-1" aria-label="First initial previous letter">▼</button>
+          </div>
+          <div class="initial-slot" data-slot="1">
+            <button class="initial-step-btn" type="button" data-slot="1" data-dir="1" aria-label="Second initial next letter">▲</button>
+            <button class="initial-char-box" type="button" id="init-char-1" data-slot="1" aria-label="Second initial">A</button>
+            <button class="initial-step-btn" type="button" data-slot="1" data-dir="-1" aria-label="Second initial previous letter">▼</button>
+          </div>
+          <div class="initial-slot" data-slot="2">
+            <button class="initial-step-btn" type="button" data-slot="2" data-dir="1" aria-label="Third initial next letter">▲</button>
+            <button class="initial-char-box" type="button" id="init-char-2" data-slot="2" aria-label="Third initial">A</button>
+            <button class="initial-step-btn" type="button" data-slot="2" data-dir="-1" aria-label="Third initial previous letter">▼</button>
+          </div>
+        </div>
+        <button id="btn-save-initials" class="primary-btn" type="button" style="padding:9px 26px;font-size:17px;">SAVE INITIALS</button>
+      </div>
+
+      <div id="go-leaderboard-wrap" aria-label="High Score Leaderboard">
+        <div class="lb-header">
+          <span class="lb-title">Hall of Chronicles • Top Scores</span>
+        </div>
+        <div id="go-leaderboard-list" class="lb-list"></div>
+      </div>
+
+      <button id="btn-restart" class="primary-btn" type="button">PLAY AGAIN</button>
+    </div>
+  </div>
+
+  <script type="module" src="dist/bundle.js"></script>
+</body>
+</html>
